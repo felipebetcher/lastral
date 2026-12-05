@@ -93,6 +93,11 @@
   --control: 28px;
   --row: 32px;
   --control-sm: 24px;
+  /* A row's tools on hover: two small buttons. */
+  --tools: calc(2 * var(--control-sm) + 2px);
+  /* The library's columns after the name: its type, when it changed. */
+  --col-kind: 7rem;
+  --col-when: 7.5rem;
 
   --side-w: 15rem;
   /* The heads of screens and panes, and the sidebar's first row, level with them. */
@@ -143,7 +148,9 @@ h1, h2, h3 { margin: 0; font-weight: var(--w-head); }
 :is(.btn, .row, .side-row, .menu-item, .work-line, .doc-chip, .file-chip, .result-card, .suggestion, .mention, .row-toggle, .send):not(:disabled):hover { background-image: linear-gradient(var(--veil), var(--veil)); }
 :is(.btn, .row, .side-row, .menu-item, .work-line, .doc-chip, .file-chip, .result-card, .suggestion, .send):not(:disabled):active { background-image: linear-gradient(var(--fill-strong), var(--fill-strong)); }
 /* What is chosen (the open screen, the open document, a pressed toggle) wears the stronger fill. */
-:is(.side-row[aria-current="true"], .row[aria-selected="true"], .btn[aria-pressed="true"], .btn[aria-expanded="true"], .btn[aria-selected="true"]) { background-color: var(--fill-strong); }
+/* The ink button keeps its ink while its menu is open; the veil on it says so. */
+:is(.side-row[aria-current="true"], .row[aria-selected="true"], .btn:not(.btn-primary):is([aria-pressed="true"], [aria-expanded="true"], [aria-selected="true"])) { background-color: var(--fill-strong); }
+.btn-primary[aria-expanded="true"] { background-image: linear-gradient(var(--veil), var(--veil)); }
 
 /* Buttons: no ground until hovered; a white one with the hairline; the ink primary. */
 .btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); height: var(--control); padding: 0 var(--s-2); border-radius: var(--r); font-size: var(--text-meta); line-height: 1; color: var(--ink); white-space: nowrap; cursor: pointer; user-select: none; }
@@ -224,6 +231,12 @@ h1, h2, h3 { margin: 0; font-weight: var(--w-head); }
 .side-row .icon { color: var(--ink-2); }
 .side-row[aria-current="true"] { font-weight: var(--w-label); }
 .side-row-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+/* A matter's menu shows only on hover (or while open), and the title's fade moves to make room for
+   it then; the row keeps its veil while the pointer is on the menu. */
+.side-item { position: relative; }
+.side-item-menu { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); opacity: 0; }
+.side-item:is(:hover, :focus-within, :has([aria-expanded="true"])) .side-item-menu { opacity: 1; }
+.side-item:is(:hover, :has([aria-expanded="true"])) > .side-row { padding-right: calc(var(--control-sm) + 2px); background-image: linear-gradient(var(--veil), var(--veil)); }
 /* The places stay on top (the knowledge base, a new matter); the matters follow apart, without a
    heading, as ChatGPT's and Claude's conversation lists do. */
 .side-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: var(--s-4) calc(-1 * var(--s-2)) 0; padding: 0 var(--s-2); }
@@ -261,7 +274,13 @@ h1, h2, h3 { margin: 0; font-weight: var(--w-head); }
 .page-head .page-title { margin: 0; }
 
 /* The tree: rows of the chrome's size, a chevron, an icon, the name; tools on hover. */
-.tree { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-meta); position: relative; border-radius: var(--r); }
+/* The tree reads as a table, like the people's: a head of column names, rows parted by hairlines. */
+.tree { display: flex; flex-direction: column; font-size: var(--text-meta); position: relative; }
+.tree-head { display: flex; align-items: center; gap: var(--s-1); height: var(--row); padding: 0 calc(2 * var(--s-1) + var(--s-2) + var(--tools)) 0 calc(var(--s-1) + 22px + var(--s-1)); box-shadow: inset 0 -1px 0 var(--line); font-weight: var(--w-label); color: var(--ink-2); }
+.tree-head-name { flex: 1; }
+.tree-head-kind { width: var(--col-kind); }
+.tree-head-when { width: var(--col-when); text-align: right; }
+.tree .row { min-height: 40px; border-radius: 0; box-shadow: inset 0 -1px 0 var(--line); }
 .tree.dropping { outline: 1.5px dashed var(--ink-3); outline-offset: var(--s-1); }
 .row { position: relative; display: flex; align-items: center; gap: var(--s-1); min-height: var(--row); padding: 0 var(--s-1) 0 calc(var(--s-1) + var(--depth, 0) * 22px); border-radius: var(--r); color: var(--ink); cursor: pointer; }
 button.row { border: 0; background: none; font: inherit; text-align: left; width: 100%; }
@@ -276,15 +295,14 @@ button.row { border: 0; background: none; font: inherit; text-align: left; width
 .row-fill { flex: 1; }
 .row-status { flex: none; display: inline-flex; align-items: center; gap: var(--s-2); margin-left: var(--s-3); color: var(--ink-2); white-space: nowrap; }
 .row-status.failed { color: var(--danger); }
-.row-when { flex: none; width: 7.5rem; text-align: right; color: var(--ink-3); white-space: nowrap; }
-.row-tools { flex: none; display: flex; gap: 2px; margin-left: var(--s-2); opacity: 0; }
+.row-kind { flex: none; width: var(--col-kind); color: var(--ink-2); white-space: nowrap; }
+.row-when { flex: none; width: var(--col-when); text-align: right; color: var(--ink-2); white-space: nowrap; }
+/* Room for two tools on every row, so the dates line up whatever a row offers. */
+.row-tools { flex: none; display: flex; justify-content: flex-end; gap: 2px; width: var(--tools); margin-left: var(--s-2); opacity: 0; }
 .row:hover .row-tools, .row-tools:has([aria-expanded="true"]), .row-tools:focus-within { opacity: 1; }
-.split-main:has(+ .split-pane) .row-when { display: none; }
+.split-main:has(+ .split-pane) :is(.row-kind, .row-when, .tree-head-kind, .tree-head-when) { display: none; }
 /* "Novo" reads as an action, not an item: grey until the pointer is on it. */
-.row-new { color: var(--ink-2); }
-.row-new .icon { color: var(--ink-2); }
-.row-new:hover { color: var(--ink); }
-.tree-empty { padding: var(--s-2) 30px; color: var(--ink-3); }
+.tree-empty { padding: var(--s-3) calc(var(--s-1) + 22px + var(--s-1)); color: var(--ink-3); }
 .drop-hint { position: sticky; bottom: var(--s-4); margin: var(--s-4) auto 0; width: fit-content; padding: var(--s-2) var(--s-3); border-radius: var(--r); background: var(--ink); color: var(--on-ink); font-size: var(--text-meta); box-shadow: var(--shadow-float); }
 
 /* Every viewer in a pane, an original of any kind or a result: the line under the head, the quote it

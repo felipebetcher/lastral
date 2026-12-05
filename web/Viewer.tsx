@@ -48,7 +48,7 @@ export function OriginalPane({ target, onClose, onBack, onOpen }: { target: { ki
   const denied = ev !== null && !ev.readable;
   const name = ev ? whereOf(ev, app.nodes).doc : (node?.name ?? "");
   const loading = !error && (evidenceId !== null ? !ev : !view);
-  const title = denied ? "Fonte fora do seu acesso" : name ? displayName(name) : error ? "Não foi possível abrir" : "Abrindo";
+  const title = denied ? "Fonte fora do seu acesso" : name ? displayName(name) : error ? "Não foi possível abrir" : "Abrindo…";
 
   let meta = "";
   if (ev && !denied) meta = whereOf(ev, app.nodes).section;
@@ -68,7 +68,7 @@ export function OriginalPane({ target, onClose, onBack, onOpen }: { target: { ki
       </ViewerOnly>
     );
   else if (denied) body = <ViewerOnly icon="lock" text="Fonte fora do seu acesso" detail="Peça acesso a quem gerencia a pasta." />;
-  else if (loading) body = <ViewerOnly icon="spinner" text="Carregando" />;
+  else if (loading) body = <ViewerOnly icon="spinner" text="Carregando…" />;
   else if (!view) body = <Unshown file={null} name={name} />;
   else body = <Body view={view} evidence={ev} quote={ev?.quote ?? null} onOpen={onOpen} onFound={setFound} preparing={node && isRunning(node.ingest) ? ingestLabel(node.ingest!).text : null} name={name} />;
 

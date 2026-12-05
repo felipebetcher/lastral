@@ -121,6 +121,8 @@ create table if not exists matter (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- A deleted matter leaves every list and route but keeps its record, as an archived node does.
+alter table matter add column if not exists archived_at timestamptz;
 
 create table if not exists matter_share (
   matter bigint not null references matter(id),

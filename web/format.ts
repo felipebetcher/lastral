@@ -31,9 +31,42 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
-/** A library name as people read it: a note's ".md" is the platform's, not theirs. */
+/**
+ * A document's name as people read it, without its extension: what kind of file it is shows as its
+ * icon and its type (Finder's list does the same with "Kind"). An extension has a letter, so a
+ * name ending in a year ("Contrato 014.2024") keeps it.
+ */
 export function displayName(name: string): string {
-  return name.replace(/\.md$/i, "");
+  return name.replace(/\.(?=[a-z0-9]*[a-z])[a-z0-9]{2,5}$/i, "");
+}
+
+const kinds: Record<string, string> = {
+  pdf: "PDF",
+  doc: "Word",
+  docx: "Word",
+  xls: "Excel",
+  xlsx: "Excel",
+  csv: "CSV",
+  ppt: "PowerPoint",
+  pptx: "PowerPoint",
+  eml: "E-mail",
+  md: "Nota",
+  txt: "Texto",
+  png: "Imagem",
+  jpg: "Imagem",
+  jpeg: "Imagem",
+  gif: "Imagem",
+  webp: "Imagem",
+  tif: "Imagem",
+  tiff: "Imagem",
+  heic: "Imagem",
+};
+
+/** What kind of thing a library node is, in a word: "Pasta", "PDF", "Word", "E-mail"… */
+export function kindLabel(node: { kind: "folder" | "document"; name: string }): string {
+  if (node.kind === "folder") return "Pasta";
+  const ext = /\.([a-z0-9]{2,5})$/i.exec(node.name)?.[1]?.toLowerCase() ?? "";
+  return kinds[ext] ?? (ext ? ext.toUpperCase() : "Arquivo");
 }
 
 /** A work file's name without ".md". */

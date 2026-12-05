@@ -269,6 +269,7 @@ POST /api/matters/:id/messages     { text } → { message: Message }   (starts a
 GET  /api/matters/:id/events       SSE; `id:` is the matter event seq; resumes from Last-Event-ID
 GET  /api/matters/:id/files/:fileId/versions → { versions: WorkVersion[] }
 POST /api/matters/:id/share        { person } → { ok } | 409 { error, missing: string[] }
+DELETE /api/matters/:id            → { ok }   (owner only; the matter is archived, not erased)
 GET  /api/evidence/:id             → Evidence
 
 GET  /api/admin/people             → { people: Person[] }                     (admin only)
@@ -366,22 +367,26 @@ work paths, task ids or input steps. Routes are English hashes:
   new matter with its question, a folder, sent files, a rename, a move, an archive, a grant), the
   answer then replaces the guess, a failure takes it back and says why, and the rest arrives through
   the streams, with no reloads or polling. Forms the server checks (login, a new person, a
-  password) wait for its answer. Status words carry no ellipsis.
+  password) wait for its answer.
   Signing out (or a lost session) drops the stored view. A tab hidden for a minute lets go of
   `/api/live` and takes it again when shown (HTTP/1.1 allows six connections per server).
 - **Login.**
-- **Sidebar:** the organisation; "Base de conhecimento" (a dot while documents are prepared) and
+- **Sidebar:** the LASTRAL logo; "Base de conhecimento" (a dot while documents are prepared) and
   "Novo assunto"; apart, without a heading, the person's matters (newest first, a dot while the
-  agent works); "Pessoas" for admins; the person, with "Sair".
-- **Base de conhecimento:** one tree over the whole screen, folders and documents opened by
-  chevrons (an email's attachments under it), what is open remembered. The first row, "Novo", sends
-  files or adds a folder at the top; a folder's hover "+" adds inside it; every row's hover "…" has
+  agent works; on hover a ⋮ appears, the title's fade moving aside for it, with "Apagar" after a
+  confirmation); "Pessoas" for admins; the person, with "Sair".
+- **Base de conhecimento:** the title with a "Novo" button always in sight (sends files or adds a
+  folder at the top), then one tree read as a table like "Pessoas" (Nome, Tipo, Modificado; hairlines between
+  rows; a document's name without its extension, its kind in a word: Pasta, PDF, Word, Excel,
+  E-mail, Nota, Imagem), folders and documents opened by chevrons (an email's attachments under it), what is open
+  remembered; a folder's hover "+" adds inside it; every row's hover "…" has
   rename, move, access (for `manage`) and archive. Files dropped on a folder go into it. A row shows
   "Preparando" (or the page being read) while its input runs, "Não foi possível ler" with retry when
-  it failed, and when it changed. A note's name shows without ".md". A document opens in a pane on
+  it failed, and when it changed (a folder, when anything in it last did). A document opens in a pane on
   the right (the tree stays), resizable.
 - **Assunto:** the conversation in a reading column, the composer under it. The agent's work in a
-  turn is one line: the step it is on while it works, then "N passos · M documentos"; opened, each
+  turn is one line: the step it is on while it works ("Pensando" before the first, with no
+  ellipsis, as step titles have none), then "N passos · M documentos"; opened, each
   step's title with an icon for what it did and the documents it read (never code or output). A
   card per mentioned result (its first heading, when it was updated, "Desatualizado"); a result the
   agent just delivered opens beside the conversation. Running tasks show their title and step.
@@ -424,7 +429,7 @@ Notas/Signatário do Contrato 014.md              Ana's note: the unclear signer
 held back: Aditivos/2º Aditivo Contrato 014-2024.pdf   scanned, signed by both, notarized; notice 30 → 60 days
 ```
 People: Ana Souza (legal, edit on everything), Carla Dias (procurement, read on `Cadastro` only),
-Admin (manages people and grants, reads nothing).
+Admin (manages people; `manage` on every top folder, granted, since being admin grants nothing).
 
 Runs:
 1. Ana asks which active contracts renew automatically, which notice applies today and what needs

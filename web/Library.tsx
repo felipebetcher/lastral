@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { Access } from "./Access.tsx";
 import { api, message, type LibraryNode } from "./api.ts";
 import { PaneContext, useApp, type Pane } from "./context.tsx";
-import { ago, bytes, displayName, ingestLabel } from "./format.ts";
+import { ago, bytes, displayName, ingestLabel, kindLabel, when } from "./format.ts";
 import { Icon, iconOf } from "./icons.tsx";
 import { go } from "./router.ts";
 import { removeNode, upsertNodes } from "./store.ts";
@@ -22,6 +22,9 @@ type Modal =
 const canEdit = (n: LibraryNode | null) => !n || n.level !== "read";
 
 const one = (node: LibraryNode) => upsertNodes([node]);
+
+/** A node's name as the library shows it: a document's without its extension, a folder's whole. */
+const shownName = (n: LibraryNode) => (n.kind === "document" ? displayName(n.name) : n.name);
 
 let guesses = 0;
 /** A folder or a sent file as it will be, shown at once: a negative id until the server answers. */
@@ -85,6 +88,19 @@ export function Library({ open }: { open: number | null }) {
     return map;
   }, [nodes]);
   const byId = useMemo(() => new Map((nodes ?? []).map((n) => [n.id, n])), [nodes]);
+  // When each node last changed: a document when its version came, a folder when anything in it
+  // last did (or when it was made), as Drive and Dropbox date a folder.
+  const changed = useMemo(() => {
+    const at = new Map<number, string>();
+    for (const n of nodes ?? []) {
+      const t = n.version?.createdAt ?? n.createdAt;
+      for (let id: number | null = n.id; id !== null; id = byId.get(id)?.parent ?? null) {
+        if ((at.get(id) ?? "") >= t && id !== n.id) break;
+        if ((at.get(id) ?? "") < t) at.set(id, t);
+      }
+    }
+    return at;
+  }, [nodes, byId]);
 
   // What opens from elsewhere (a link, a mention) shows where it lies.
   useEffect(() => {
@@ -174,7 +190,23 @@ export function Library({ open }: { open: number | null }) {
   const tree = (
     <div className="page">
       <div className="page-inner">
-        <h1 className="page-title">Base de conhecimento</h1>
+        {/* The top of the library adds through a button always in sight, as Drive's and Dropbox's
+            do; a folder's own "+" shows on hover, a shortcut the button does not depend on. */}
+        <div className="page-head">
+          <h1 className="page-title">Base de conhecimento</h1>
+          <MenuButton
+            label="Novo"
+            icon={null}
+            className="btn btn-primary"
+            text={
+              <>
+                <Icon name="plus" size={16} />
+                Novo
+              </>
+            }
+            items={addItems(null)}
+          />
+        </div>
         <div
           className={`tree${drop === null ? " dropping" : ""}`}
           role="tree"
@@ -182,21 +214,12 @@ export function Library({ open }: { open: number | null }) {
           onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDrop(undefined)}
           onDrop={onDrop}
         >
-          <MenuButton
-            label="Novo"
-            icon={null}
-            align="start"
-            className="row row-new"
-            text={
-              <>
-                <span className="row-toggle leaf" />
-                <Icon name="plus" size={16} />
-                <span className="row-name">Novo</span>
-              </>
-            }
-            items={addItems(null)}
-          />
-          {nodes === null && <p className="tree-empty loading">Carregando</p>}
+          <div className="tree-head" aria-hidden="true">
+            <span className="tree-head-name">Nome</span>
+            <span className="tree-head-kind">Tipo</span>
+            <span className="tree-head-when">Modificado</span>
+          </div>
+          {nodes === null && <p className="tree-empty loading">Carregando…</p>}
           {rows.map(({ node, depth, folder, attachment }) => (
             <Row
               key={node.id}
@@ -206,6 +229,7 @@ export function Library({ open }: { open: number | null }) {
               folder={folder}
               attachment={attachment}
               selected={node.id === open}
+              changed={changed.get(node.id) ?? null}
               dropping={drop === node.id && node.kind === "folder"}
               hasChildren={(byParent.get(node.id)?.length ?? 0) > 0}
               onToggle={() => toggle(node.id)}
@@ -261,13 +285,13 @@ export function Library({ open }: { open: number | null }) {
       {modal?.kind === "rename" && (
         <AskName
           title="Renomear"
-          initial={displayName(modal.node.name)}
+          initial={shownName(modal.node)}
           action="Renomear"
           onClose={() => setModal(null)}
           onSubmit={async (name) => {
-            // A note's ".md" is not shown, so it is kept.
+            // A document's extension is not shown, so it is kept.
             const node = modal.node;
-            const hidden = node.name.slice(displayName(node.name).length);
+            const hidden = node.name.slice(shownName(node).length);
             const full = name.endsWith(hidden) ? name : name + hidden;
             const before = [node, ...all().filter((n) => n.path.startsWith(`${node.path}/`))];
             void act(
@@ -296,7 +320,7 @@ export function Library({ open }: { open: number | null }) {
         />
       )}
       {modal?.kind === "archive" && (
-        <Dialog title={`Arquivar ${displayName(modal.node.name)}?`} onClose={() => setModal(null)}>
+        <Dialog title={`Arquivar ${shownName(modal.node)}?`} onClose={() => setModal(null)}>
           <p className="meta">Deixa de aparecer na base e nas pesquisas.</p>
           <div className="actions">
             <button className="btn" onClick={() => setModal(null)}>
@@ -333,6 +357,7 @@ function Row({
   folder,
   attachment,
   selected,
+  changed,
   dropping,
   hasChildren,
   onToggle,
@@ -346,6 +371,8 @@ function Row({
   open: boolean;
   folder: number | null;
   attachment: boolean;
+  /** When it last changed, or anything in it for a folder. */
+  changed: string | null;
   selected: boolean;
   dropping: boolean;
   hasChildren: boolean;
@@ -358,6 +385,7 @@ function Row({
 }) {
   const v = node.version;
   const status = node.ingest && node.ingest.state !== "done" ? ingestLabel(node.ingest) : null;
+  const name = shownName(node);
   return (
     <div
       className={`row${dropping ? " dropping" : ""}`}
@@ -383,8 +411,8 @@ function Row({
       <span className="row-icon">
         <Icon name={attachment ? "clip" : iconOf(node)} size={16} />
       </span>
-      <span className="row-name" title={displayName(node.name)}>
-        {displayName(node.name)}
+      <span className="row-name" title={name}>
+        {name}
       </span>
       <span className="row-fill" />
       {status && (
@@ -404,11 +432,11 @@ function Row({
           )}
         </span>
       )}
-      {v && (
-        <span className="row-when" title={[v.createdBy, bytes(v.size)].filter(Boolean).join(" · ")}>
-          {ago(v.createdAt)}
-        </span>
-      )}
+      {/* Always there, empty or not, so the columns line up under their heads. */}
+      <span className="row-kind">{kindLabel(node)}</span>
+      <span className="row-when" title={changed ? [when(changed), v?.createdBy, v && bytes(v.size)].filter(Boolean).join(" · ") : undefined}>
+        {changed && ago(changed)}
+      </span>
       <span className="row-tools" onClick={(e) => e.stopPropagation()}>
         {add && <MenuButton label="Adicionar aqui" icon="plus" items={add} />}
         {more && <MenuButton label="Mais ações" items={more} />}

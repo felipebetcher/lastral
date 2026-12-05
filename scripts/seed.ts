@@ -25,11 +25,13 @@ const db = dbOf(ORG);
 
 const ana = await createPerson(ORG, { name: "Ana Souza", email: "ana@alfa.demo", password: PASSWORD });
 const carla = await createPerson(ORG, { name: "Carla Dias", email: "carla@alfa.demo", password: PASSWORD });
-await createPerson(ORG, { name: "Administração", email: "admin@alfa.demo", password: PASSWORD, isAdmin: true });
+const admin = await createPerson(ORG, { name: "Administração", email: "admin@alfa.demo", password: PASSWORD, isAdmin: true });
 
 for (const folder of (await readdir(source, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort()) {
   const [existing] = await db<{ id: number }[]>`select id from node where path = ${folder} and archived_at is null`;
   const id = existing?.id ?? (await createFolder(db, ana.id, null, folder));
+  // The admin account sees and manages the whole library through grants: being admin alone grants nothing.
+  await db`insert into access (node, person, level, granted_by) values (${id}, ${admin.id}, 'manage', ${ana.id}) on conflict do nothing`;
   if (folder === "Cadastro") {
     await db`insert into access (node, person, level, granted_by) values (${id}, ${carla.id}, 'read', ${ana.id}) on conflict do nothing`;
   }

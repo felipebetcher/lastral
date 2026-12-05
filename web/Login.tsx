@@ -38,7 +38,7 @@ export function Login({ onSignedIn }: { onSignedIn(me: { person: Person; org: { 
         </label>
         {error && <p className="error">{error}</p>}
         <button className="btn btn-primary" disabled={busy}>
-          {busy ? "Entrando" : "Entrar"}
+          {busy ? "Entrando…" : "Entrar"}
         </button>
       </form>
     </div>

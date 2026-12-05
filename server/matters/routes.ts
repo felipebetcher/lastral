@@ -94,6 +94,15 @@ export const matters = new Hono<AppEnv>()
     if (!f) return c.json({ error: "Arquivo não encontrado." }, 404);
     return c.json({ versions: await workVersions(db, fileId) });
   })
+  .delete("/:id", async (c) => {
+    const db = c.get("db");
+    const m = await matterFor(db, c.get("person").id, Number(c.req.param("id")));
+    if (!m) return c.json({ error: "Assunto não encontrado." }, 404);
+    if (m.owner !== c.get("person").id) return c.json({ error: "Só quem criou o assunto pode apagá-lo." }, 403);
+    await db`update matter set archived_at = now() where id = ${m.id}`;
+    changed(c.get("org"), "matters");
+    return c.json({ ok: true });
+  })
   .post("/:id/share", async (c) => {
     const db = c.get("db");
     const me = c.get("person").id;

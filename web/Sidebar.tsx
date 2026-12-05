@@ -1,14 +1,14 @@
 // The sidebar: the LASTRAL wordmark, the knowledge base and a new matter; the person's matters; the
 // people (for admins), and who is signed in. Its width is dragged at its edge and remembered.
-import { api, type MatterItem } from "./api.ts";
+import { api, message, type MatterItem } from "./api.ts";
 import { useApp } from "./context.tsx";
 import { initials, isRunning } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
-import { href, type Route } from "./router.ts";
-import { signOut } from "./store.ts";
+import { go, href, type Route } from "./router.ts";
+import { removeMatter, signOut, upsertMatter } from "./store.ts";
 import { useState } from "react";
-import { MenuButton, Resizer } from "./ui.tsx";
+import { Dialog, MenuButton, Resizer } from "./ui.tsx";
 
 export function Sidebar({ route, matters }: { route: Route; matters: MatterItem[] | null }) {
   const app = useApp();
@@ -19,6 +19,19 @@ export function Sidebar({ route, matters }: { route: Route; matters: MatterItem[
     signOut();
   };
   const sorted = [...(matters ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const [deleting, setDeleting] = useState<MatterItem | null>(null);
+  // Gone at once, as if it worked; a failure brings it back and says why.
+  const remove = async (m: MatterItem) => {
+    setDeleting(null);
+    if (route.screen === "matter" && route.id === m.id) go({ screen: "new-matter" });
+    removeMatter(m.id);
+    try {
+      await api(`/matters/${m.id}`, { method: "DELETE" });
+    } catch (err) {
+      upsertMatter(m);
+      app.notify(message(err), "danger");
+    }
+  };
   const reading = app.nodes?.some((n) => isRunning(n.ingest)) ?? false;
 
   return (
@@ -44,12 +57,29 @@ export function Sidebar({ route, matters }: { route: Route; matters: MatterItem[
       </a>
       <div className="side-list" aria-label="Assuntos">
         {sorted.map((m) => (
-          <a key={m.id} className="side-row" href={href({ screen: "matter", id: m.id })} aria-current={route.screen === "matter" && route.id === m.id} title={m.title || "Sem título"}>
-            <span className="side-row-text">{m.title || "Sem título"}</span>
-            {m.running && <span className="dot dot-pulse tone-positive" aria-label="Trabalhando" />}
-          </a>
+          // The link and its menu side by side: a button cannot sit inside a link.
+          <div key={m.id} className="side-item">
+            <a className="side-row" href={href({ screen: "matter", id: m.id })} aria-current={route.screen === "matter" && route.id === m.id} title={m.title || "Sem título"}>
+              <span className="side-row-text">{m.title || "Sem título"}</span>
+              {m.running && <span className="dot dot-pulse tone-positive" aria-label="Trabalhando" />}
+            </a>
+            <MenuButton label="Opções do assunto" icon="more-vertical" className="btn btn-sm btn-icon side-item-menu" items={[{ label: "Apagar", icon: "trash", danger: true, onSelect: () => setDeleting(m) }]} />
+          </div>
         ))}
       </div>
+      {deleting && (
+        <Dialog title="Apagar este assunto?" onClose={() => setDeleting(null)}>
+          <p className="meta">A conversa e os resultados dela deixam de aparecer.</p>
+          <div className="actions">
+            <button className="btn" onClick={() => setDeleting(null)}>
+              Cancelar
+            </button>
+            <button className="btn btn-primary" onClick={() => remove(deleting)}>
+              Apagar
+            </button>
+          </div>
+        </Dialog>
+      )}
       <div className="side-foot">
         {app.person.isAdmin && (
           <a className="side-row" href={href({ screen: "people" })} aria-current={route.screen === "people"}>

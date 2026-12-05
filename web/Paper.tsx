@@ -244,7 +244,7 @@ export function Docx({ file, quote, onFound }: { file: string; quote: string | n
             </a>
           </ViewerState>
         ) : natural === 0 ? (
-          <ViewerState icon="spinner" text="Carregando" />
+          <ViewerState icon="spinner" text="Carregando…" />
         ) : undefined
       }
     >

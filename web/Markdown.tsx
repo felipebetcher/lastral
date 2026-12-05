@@ -84,7 +84,7 @@ export function Markdown({ text, inline = false, className = "" }: { text: strin
       />
       {hover && (
         <div className="pop" style={{ left: hover.x, top: hover.y, transform: hover.below ? undefined : "translateY(-100%)" }} role="tooltip">
-          {hover.evidence ? <SourceCard evidence={hover.evidence} /> : <div className="source-card loading">Carregando</div>}
+          {hover.evidence ? <SourceCard evidence={hover.evidence} /> : <div className="source-card loading">Carregando…</div>}
         </div>
       )}
     </>

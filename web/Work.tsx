@@ -50,7 +50,7 @@ export function ResultPane({ matterId, file, onClose, onSend }: { matterId: numb
         </div>
       )}
       {content === null ? (
-        <ViewerOnly icon="spinner" text="Carregando" />
+        <ViewerOnly icon="spinner" text="Carregando…" />
       ) : (
         <ViewerBody kind="read">
           <Markdown text={content} />

@@ -54,7 +54,7 @@ export function Access({ node, onClose }: { node: LibraryNode; onClose(): void }
 
   return (
     <Dialog title={`Acesso · ${node.name}`} onClose={onClose}>
-      {grants === null && !error && <p className="loading">Carregando</p>}
+      {grants === null && !error && <p className="loading">Carregando…</p>}
       {grants && (
         <ul className="grants">
           {direct.map((g) => (
@@ -103,7 +103,7 @@ export function Access({ node, onClose }: { node: LibraryNode; onClose(): void }
         >
           <span className="input grow">
             <select value={adding.person} onChange={(e) => setAdding({ ...adding, person: e.target.value })} aria-label="Pessoa">
-              <option value="">Adicionar pessoa</option>
+              <option value="">Adicionar pessoa…</option>
               {candidates.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} ({p.email})

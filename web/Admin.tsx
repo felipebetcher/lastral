@@ -42,7 +42,7 @@ export function Admin() {
           </button>
         </div>
         {error && <p className="error">{error}</p>}
-        {people === null && !error && <p className="loading">Carregando</p>}
+        {people === null && !error && <p className="loading">Carregando…</p>}
         {people && (
           <table className="people">
             <thead>

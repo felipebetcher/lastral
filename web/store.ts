@@ -219,6 +219,13 @@ export function removeNode(id: number) {
   set({ nodes: data.nodes!.filter((n) => n.id !== id && !n.path.startsWith(`${node.path}/`)) });
 }
 
+/** A deleted matter leaves the list and the kept views. */
+export function removeMatter(id: number) {
+  const opened = { ...data.opened };
+  delete opened[id];
+  set({ matters: (data.matters ?? []).filter((m) => m.id !== id), opened });
+}
+
 export function upsertMatter(item: MatterItem) {
   set({ matters: [item, ...(data.matters ?? []).filter((m) => m.id !== item.id)] });
 }

@@ -183,7 +183,7 @@ export function MatterScreen({ id }: { id: number }) {
         {error} <a href={href({ screen: "new-matter" })}>Novo assunto</a>
       </p>
     );
-  if (!live || !state) return <p className="loading page-inner">Carregando</p>;
+  if (!live || !state) return <p className="loading page-inner">Carregando…</p>;
 
   const back = pane.stack.length > 1 ? pane.back : undefined;
   let shown = null;
@@ -295,7 +295,7 @@ function Conversation({ live, onSend, current }: { live: MatterLive; onSend(text
           {activeTasks.length > 0 && <Tasks tasks={activeTasks} />}
         </div>
       </div>
-      <Composer onSend={onSend} placeholder={running ? "Orientar o agente" : "Responder"} />
+      <Composer onSend={onSend} placeholder={running ? "Orientar o agente…" : "Responder…"} />
     </>
   );
 }
@@ -501,7 +501,7 @@ export function NewMatter() {
     <div className="start">
       <div className="start-inner">
         <h1>O que você quer saber?</h1>
-        <Composer key={draftText ?? ""} onSend={start} autoFocus placeholder="Pergunte sobre contratos, aditivos, e-mails e planilhas" initial={draftText} />
+        <Composer key={draftText ?? ""} onSend={start} autoFocus placeholder="Pergunte sobre contratos, aditivos, e-mails, planilhas…" initial={draftText} />
         <div className="suggestions">
           {examples.map((e) => (
             <button key={e} className="suggestion" onClick={() => setDraftText(e)}>

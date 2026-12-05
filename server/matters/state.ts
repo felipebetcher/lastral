@@ -16,7 +16,7 @@ export async function matterFor(db: Sql, person: number, id: number): Promise<Ma
   if (!Number.isInteger(id)) return null;
   const [m] = await db<MatterRow[]>`
     select id, title, owner, updated_at as "updatedAt" from matter
-    where id = ${id} and (owner = ${person} or exists (select 1 from matter_share s where s.matter = matter.id and s.person = ${person}))`;
+    where id = ${id} and archived_at is null and (owner = ${person} or exists (select 1 from matter_share s where s.matter = matter.id and s.person = ${person}))`;
   return m ?? null;
 }
 
@@ -26,7 +26,7 @@ export const matterItem = (org: string, m: MatterRow): MatterItem => ({ id: m.id
 export async function matterList(db: Sql, org: string, person: number): Promise<MatterItem[]> {
   const rows = await db<MatterRow[]>`
     select id, title, owner, updated_at as "updatedAt" from matter
-    where owner = ${person} or exists (select 1 from matter_share s where s.matter = matter.id and s.person = ${person})
+    where archived_at is null and (owner = ${person} or exists (select 1 from matter_share s where s.matter = matter.id and s.person = ${person}))
     order by updated_at desc`;
   return rows.map((m) => matterItem(org, m));
 }
