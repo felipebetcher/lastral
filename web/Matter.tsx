@@ -180,7 +180,7 @@ export function MatterScreen({ id }: { id: number }) {
   if (error)
     return (
       <p className="empty page-inner">
-        {error} <a href={href({ screen: "new-matter" })}>Novo assunto</a>
+        {error} <a href={href({ screen: "new-matter" })}>Nova consulta</a>
       </p>
     );
   if (!live || !state) return <p className="loading page-inner">Carregando…</p>;
@@ -200,7 +200,7 @@ export function MatterScreen({ id }: { id: number }) {
           remember="matter"
           main={
             <>
-              <Topbar title={state.matter.title || "Novo assunto"} />
+              <Topbar title={state.matter.title || "Nova consulta"} />
               <Conversation live={live} onSend={send} current={top} />
             </>
           }

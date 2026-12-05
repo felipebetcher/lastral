@@ -43,7 +43,7 @@ export function Sidebar({ route, matters }: { route: Route; matters: MatterItem[
           if (done) localStorage.setItem("lastral.side", String(next));
         }}
       />
-      <a className="side-logo" href={href({ screen: "new-matter" })} aria-label="LASTRAL, novo assunto">
+      <a className="side-logo" href={href({ screen: "new-matter" })} aria-label="LASTRAL, nova consulta">
         <Logo />
       </a>
       <a className="side-row" href={href({ screen: "library", open: null })} aria-current={route.screen === "library"}>
@@ -53,9 +53,9 @@ export function Sidebar({ route, matters }: { route: Route; matters: MatterItem[
       </a>
       <a className="side-row" href={href({ screen: "new-matter" })} aria-current={route.screen === "new-matter"}>
         <Icon name="compose" size={18} />
-        <span className="side-row-text">Novo assunto</span>
+        <span className="side-row-text">Nova consulta</span>
       </a>
-      <div className="side-list" aria-label="Assuntos">
+      <div className="side-list" aria-label="Consultas">
         {sorted.map((m) => (
           // The link and its menu side by side: a button cannot sit inside a link.
           <div key={m.id} className="side-item">
@@ -63,12 +63,12 @@ export function Sidebar({ route, matters }: { route: Route; matters: MatterItem[
               <span className="side-row-text">{m.title || "Sem título"}</span>
               {m.running && <span className="dot dot-pulse tone-positive" aria-label="Trabalhando" />}
             </a>
-            <MenuButton label="Opções do assunto" icon="more-vertical" className="btn btn-sm btn-icon side-item-menu" items={[{ label: "Apagar", icon: "trash", danger: true, onSelect: () => setDeleting(m) }]} />
+            <MenuButton label="Opções da consulta" icon="more-vertical" className="btn btn-sm btn-icon side-item-menu" items={[{ label: "Apagar", icon: "trash", danger: true, onSelect: () => setDeleting(m) }]} />
           </div>
         ))}
       </div>
       {deleting && (
-        <Dialog title="Apagar este assunto?" onClose={() => setDeleting(null)}>
+        <Dialog title="Apagar esta consulta?" onClose={() => setDeleting(null)}>
           <p className="meta">A conversa e os resultados dela deixam de aparecer.</p>
           <div className="actions">
             <button className="btn" onClick={() => setDeleting(null)}>

@@ -14,7 +14,7 @@ supports each finding). This file is the contract every part of the code follows
 | library | The folders and documents people bring (layer 1). Agent path root `library/` | Base de conhecimento |
 | transcription | The internal, invisible 1:1 Markdown translation of one original file (layer 2) | (never shown) |
 | section | A node of the search index, derived from a transcription (layer 3) | Seção |
-| matter | A conversation with its own workspace, results and tasks | Assunto |
+| matter | A conversation with its own workspace, results and tasks | Consulta |
 | work file | A Markdown file in a matter's workspace. Agent path root `work/` | Arquivo de trabalho |
 | result | A work file some message mentions | Resultado |
 | task | A subagent running inside a matter, with its own folder `work/tasks/T<n> <title>/` | Tarefa |
@@ -372,7 +372,7 @@ work paths, task ids or input steps. Routes are English hashes:
   `/api/live` and takes it again when shown (HTTP/1.1 allows six connections per server).
 - **Login.**
 - **Sidebar:** the LASTRAL logo; "Base de conhecimento" (a dot while documents are prepared) and
-  "Novo assunto"; apart, without a heading, the person's matters (newest first, a dot while the
+  "Nova consulta"; apart, without a heading, the person's matters (newest first, a dot while the
   agent works; on hover a ⋮ appears, the title's fade moving aside for it, with "Apagar" after a
   confirmation); "Pessoas" for admins; the person, with "Sair".
 - **Base de conhecimento:** the title with a "Novo" button always in sight (sends files or adds a
@@ -384,7 +384,7 @@ work paths, task ids or input steps. Routes are English hashes:
   "Preparando" (or the page being read) while its input runs, "Não foi possível ler" with retry when
   it failed, and when it changed (a folder, when anything in it last did). A document opens in a pane on
   the right (the tree stays), resizable.
-- **Assunto:** the conversation in a reading column, the composer under it. The agent's work in a
+- **Consulta:** the conversation in a reading column, the composer under it. The agent's work in a
   turn is one line: the step it is on while it works ("Pensando" before the first, with no
   ellipsis, as step titles have none), then "N passos · M documentos"; opened, each
   step's title with an icon for what it did and the documents it read (never code or output). A

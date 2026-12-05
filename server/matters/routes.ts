@@ -11,7 +11,7 @@ import { emit, subscribe, watched } from "./events.ts";
 import { addMessage, matterFor, matterItem, matterList, matterState } from "./state.ts";
 import { workFiles, workVersions } from "./work.ts";
 
-const defaultTitle = "Novo assunto";
+const defaultTitle = "Nova consulta";
 const heartbeatMs = 15_000;
 
 export const matters = new Hono<AppEnv>()
@@ -26,14 +26,14 @@ export const matters = new Hono<AppEnv>()
   })
   .get("/:id", async (c) => {
     const m = await matterFor(c.get("db"), c.get("person").id, Number(c.req.param("id")));
-    if (!m) return c.json({ error: "Assunto não encontrado." }, 404);
+    if (!m) return c.json({ error: "Consulta não encontrada." }, 404);
     return c.json(await matterState(c.get("db"), c.get("org"), c.get("person").id, m));
   })
   .post("/:id/messages", async (c) => {
     const db = c.get("db");
     const person = c.get("person");
     const m = await matterFor(db, person.id, Number(c.req.param("id")));
-    if (!m) return c.json({ error: "Assunto não encontrado." }, 404);
+    if (!m) return c.json({ error: "Consulta não encontrada." }, 404);
     const { text } = await c.req.json<{ text?: string }>().catch(() => ({ text: "" }));
     if (!text?.trim()) return c.json({ error: "Escreva uma mensagem." }, 400);
     const message = await addMessage(db, { matter: m.id, role: "person", text: text.trim(), author: person.id, turn: null });
@@ -50,7 +50,7 @@ export const matters = new Hono<AppEnv>()
     const db = c.get("db");
     const org = c.get("org");
     const m = await matterFor(db, c.get("person").id, Number(c.req.param("id")));
-    if (!m) return c.json({ error: "Assunto não encontrado." }, 404);
+    if (!m) return c.json({ error: "Consulta não encontrada." }, 404);
     const after = Number(c.req.header("Last-Event-ID") ?? c.req.query("after") ?? 0) || 0;
     return streamSSE(c, async (stream) => {
       // Live events wait in a queue until the stored ones before them are sent.
@@ -97,8 +97,8 @@ export const matters = new Hono<AppEnv>()
   .delete("/:id", async (c) => {
     const db = c.get("db");
     const m = await matterFor(db, c.get("person").id, Number(c.req.param("id")));
-    if (!m) return c.json({ error: "Assunto não encontrado." }, 404);
-    if (m.owner !== c.get("person").id) return c.json({ error: "Só quem criou o assunto pode apagá-lo." }, 403);
+    if (!m) return c.json({ error: "Consulta não encontrada." }, 404);
+    if (m.owner !== c.get("person").id) return c.json({ error: "Só quem criou a consulta pode apagá-la." }, 403);
     await db`update matter set archived_at = now() where id = ${m.id}`;
     changed(c.get("org"), "matters");
     return c.json({ ok: true });
@@ -107,8 +107,8 @@ export const matters = new Hono<AppEnv>()
     const db = c.get("db");
     const me = c.get("person").id;
     const m = await matterFor(db, me, Number(c.req.param("id")));
-    if (!m) return c.json({ error: "Assunto não encontrado." }, 404);
-    if (m.owner !== me) return c.json({ error: "Só quem criou o assunto pode compartilhá-lo." }, 403);
+    if (!m) return c.json({ error: "Consulta não encontrada." }, 404);
+    if (m.owner !== me) return c.json({ error: "Só quem criou a consulta pode compartilhá-la." }, 403);
     const { person } = await c.req.json<{ person?: number }>().catch(() => ({}) as { person?: number });
     const [to] = typeof person === "number" ? await db<{ id: number }[]>`select id from person where id = ${person}` : [];
     if (!to) return c.json({ error: "Pessoa não encontrada." }, 404);
@@ -117,7 +117,7 @@ export const matters = new Hono<AppEnv>()
       select s.doc, n.path from matter_source s join node n on n.id = s.doc where s.matter = ${m.id} order by n.path`;
     const readable = new Set((await visibleNodes(db, to.id)).map((n) => n.id));
     const missing = sources.filter((s) => !readable.has(s.doc)).map((s) => `library/${s.path}`);
-    if (missing.length) return c.json({ error: "A pessoa não tem acesso a todos os documentos lidos neste assunto.", missing }, 409);
+    if (missing.length) return c.json({ error: "A pessoa não tem acesso a todos os documentos lidos nesta consulta.", missing }, 409);
     if (to.id !== m.owner) await db`insert into matter_share (matter, person) values (${m.id}, ${to.id}) on conflict do nothing`;
     changed(c.get("org"), "matters");
     return c.json({ ok: true });
