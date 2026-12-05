@@ -28,8 +28,6 @@
   --ink-2: #8b8b88;
   --ink-3: #b4b4b0;
   --on-ink: #ffffff;
-  /* The brand's orange, from the ASTRAL wordmark: the logo only. */
-  --brand: #ba4e25;
 
   /* Every edge drawn is this one hairline. */
   --line: rgb(0 0 0 / 0.09);
@@ -222,10 +220,9 @@ h1, h2, h3 { margin: 0; font-weight: var(--w-head); }
 .side { position: relative; width: var(--side-w); min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: var(--s-2); box-shadow: inset -1px 0 0 var(--line); font-size: var(--text-meta); user-select: none; }
 /* The wordmark sits in the sidebar's first row, level with the heads; its L lines up with the rows'
    icons and its caps are centred in the row. */
-.side-logo { display: flex; align-items: center; height: calc(var(--head) - var(--s-2)); padding: 0 var(--s-2); margin-bottom: var(--s-2); border-radius: var(--r); }
-.logo { display: block; width: auto; height: 20px; }
-.logo-l { fill: var(--ink); }
-.logo-astral { fill: var(--brand); }
+/* The logo sits in a head as tall as the screen's, so its hairline continues the title's. */
+.side-logo { flex: none; display: flex; align-items: center; height: var(--head); margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) var(--s-2); padding: 0 calc(2 * var(--s-2)); box-shadow: inset 0 -1px 0 var(--line); }
+.logo { display: block; width: auto; height: 16px; fill: var(--ink); }
 .login-logo { height: 28px; margin-bottom: var(--s-3); }
 .side-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); height: var(--control); padding: 0 var(--s-2); border-radius: var(--r); cursor: pointer; text-decoration: none; min-width: 0; color: var(--ink); }
 .side-row .icon { color: var(--ink-2); }
