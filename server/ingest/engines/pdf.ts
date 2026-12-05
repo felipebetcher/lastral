@@ -262,6 +262,32 @@ export function layout(analysis: Analysis): Layout {
     }
     for (const l of lines) if (!usedLines.has(l.Id!)) place(text(l, [l]));
 
+    // Textract also reads a signature's strokes as a word or two ("VEWEV"): that is not text.
+    const signatures = items.flatMap((i) => (i.kind === "figure" && i.hint === "signature" ? [i.box] : []));
+    for (let k = items.length - 1; k >= 0; k--) {
+      const i = items[k]!;
+      if (i.kind === "text" && i.tokens.length <= 3 && signatures.some((s) => intersection(s, i.box) > 0.4 * area(i.box))) {
+        items.splice(k, 1);
+      }
+    }
+    // A stamp's lines come back as separate tilted blocks, one under the other: one stamp, one crop.
+    for (let k = items.length - 1; k > 0; k--) {
+      const [a, b] = [items[k - 1]!, items[k]!];
+      if (a.kind !== "text" || b.kind !== "text" || !a.tilted || !b.tilted) continue;
+      const gap = b.box[1] - (a.box[1] + a.box[3]);
+      const sideBySide = Math.min(a.box[0] + a.box[2], b.box[0] + b.box[2]) > Math.max(a.box[0], b.box[0]);
+      if (gap > 0.03 || !sideBySide) continue;
+      const left = Math.min(a.box[0], b.box[0]);
+      const top = Math.min(a.box[1], b.box[1]);
+      const box: Box = [
+        left,
+        top,
+        Math.max(a.box[0] + a.box[2], b.box[0] + b.box[2]) - left,
+        Math.max(a.box[1] + a.box[3], b.box[1] + b.box[3]) - top,
+      ];
+      items.splice(k - 1, 2, { ...a, box, tokens: [...a.tokens, ...b.tokens] });
+    }
+
     // Words in the order the transcription shows them, then any Textract left out of the layout.
     const order: string[] = [];
     for (const i of items) {
