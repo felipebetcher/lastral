@@ -45,7 +45,7 @@ async function translate(db: Sql, org: string, v: VersionRow, progress: (step: s
   const engine = engineFor(v.ext, v.mime);
   if (!engine) throw new Error(`Formato não suportado: .${v.ext}`);
   const key = keys.file(org, `${v.hash}.${v.ext}`);
-  await progress("reading", "Lendo o arquivo");
+  await progress("reading");
   const bytes = await get(key);
   const out = await engine.translate({ org, bytes, name: v.name, ext: v.ext, mime: v.mime, hash: v.hash, key, progress });
 
