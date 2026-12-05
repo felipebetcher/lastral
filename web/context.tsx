@@ -20,8 +20,8 @@ export function useApp(): App {
   return app;
 }
 
-/** What a pane beside a screen shows: an original (at an evidence, or a document), a matter's result or its files. */
-export type PaneTarget = { kind: "evidence"; id: string } | { kind: "node"; id: number } | { kind: "result"; file: number; version: number | null } | { kind: "files" };
+/** What a pane beside a screen shows: an original (at an evidence, or a document) or a matter's result. */
+export type PaneTarget = { kind: "evidence"; id: string } | { kind: "node"; id: number } | { kind: "result"; file: number };
 
 export type Pane = {
   open(target: PaneTarget): void;

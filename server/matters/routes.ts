@@ -8,7 +8,7 @@ import { dbOf } from "../db.ts";
 import { visibleNodes } from "../library/access.ts";
 import { emit, subscribe, watched } from "./events.ts";
 import { addMessage, matterFor, matterItem, matterState } from "./state.ts";
-import { saveVersion, workFiles, workVersions, WorkError } from "./work.ts";
+import { workFiles, workVersions } from "./work.ts";
 
 const defaultTitle = "Novo assunto";
 const heartbeatMs = 15_000;
@@ -99,26 +99,6 @@ export const matters = new Hono<AppEnv>()
     const [f] = m && Number.isInteger(fileId) ? await db`select id from work_file where id = ${fileId} and matter = ${m.id}` : [];
     if (!f) return c.json({ error: "Arquivo não encontrado." }, 404);
     return c.json({ versions: await workVersions(db, fileId) });
-  })
-  .put("/:id/files/:fileId", async (c) => {
-    const db = c.get("db");
-    const person = c.get("person").id;
-    const m = await matterFor(db, person, Number(c.req.param("id")));
-    const fileId = Number(c.req.param("fileId"));
-    const [f] = m && Number.isInteger(fileId) ? await db<{ path: string }[]>`select path from work_file where id = ${fileId} and matter = ${m.id}` : [];
-    if (!m || !f) return c.json({ error: "Arquivo não encontrado." }, 404);
-    const body = await c.req.json<{ content?: string; rev?: number }>().catch(() => ({}) as { content?: string; rev?: number });
-    if (typeof body.content !== "string" || typeof body.rev !== "number") return c.json({ error: "Envie o conteúdo e a revisão que você editou." }, 400);
-    try {
-      await saveVersion(db, { matter: m.id, path: f.path, content: body.content, rev: body.rev, author: { kind: "person", person }, turn: null, task: null, summary: null, scopes: [], seenSeq: 0 });
-    } catch (e) {
-      if (e instanceof WorkError) return c.json({ error: "O arquivo mudou desde que você abriu. Recarregue e edite de novo." }, 409);
-      throw e;
-    }
-    const [file] = await workFiles(db, m.id, person, fileId);
-    if (file) await emit(db, c.get("org"), m.id, { kind: "file", file });
-    const [version] = await workVersions(db, fileId);
-    return c.json(version);
   })
   .post("/:id/share", async (c) => {
     const db = c.get("db");

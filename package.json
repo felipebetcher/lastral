@@ -16,7 +16,6 @@
     "@aws-sdk/client-secrets-manager": "^3.1185.0",
     "@aws-sdk/client-textract": "^3.1185.0",
     "@xmldom/xmldom": "^0.9.12",
-    "diff": "^9.0.0",
     "docx": "^9.16.2",
     "docx-preview": "^0.4.1",
     "fflate": "^0.8.3",

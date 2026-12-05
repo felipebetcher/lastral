@@ -5,7 +5,7 @@ import type { WorkFile, WorkVersion } from "../api-types.ts";
 import type { Sql } from "../db.ts";
 import { visibleNodes } from "../library/access.ts";
 
-export type Author = { kind: "person"; person: number } | { kind: "agent" } | { kind: "task"; task: number };
+export type Author = { kind: "agent" } | { kind: "task"; task: number };
 
 export class WorkError extends Error {}
 
@@ -32,8 +32,7 @@ export async function saveVersion(
     const sql = tx as unknown as Sql;
     let [file] = await sql<{ id: number }[]>`select id from work_file where matter = ${v.matter} and path = ${v.path} for update`;
     const [latest] = file
-      ? await sql<{ n: number; content: string; scopes: string[]; seenSeq: number }[]>`
-          select n, content, scopes, seen_seq as "seenSeq" from work_version where file = ${file.id} order by n desc limit 1`
+      ? await sql<{ n: number; content: string }[]>`select n, content from work_version where file = ${file.id} order by n desc limit 1`
       : [];
     if (latest) {
       if (v.rev === undefined) throw new WorkError(`work/${v.path} already exists (rev ${latest.n}). Read it and pass { rev: ${latest.n} } to replace it, or use edit().`);
@@ -42,13 +41,9 @@ export async function saveVersion(
     }
     if (!file) [file] = await sql<{ id: number }[]>`insert into work_file (matter, path, task) values (${v.matter}, ${v.path}, ${v.task}) returning id`;
     const n = (latest?.n ?? 0) + 1;
-    // A person's edit does not consult the library: it keeps what the version it edits depended on.
-    const scopes = v.author.kind === "person" ? (latest?.scopes ?? []) : v.scopes;
-    const seenSeq = v.author.kind === "person" ? (latest?.seenSeq ?? 0) : v.seenSeq;
     await sql`
-      insert into work_version (file, n, content, author_kind, author_person, author_task, turn, summary, scopes, seen_seq)
-      values (${file!.id}, ${n}, ${v.content}, ${v.author.kind}, ${v.author.kind === "person" ? v.author.person : null},
-        ${v.author.kind === "task" ? v.author.task : null}, ${v.turn}, ${v.summary}, ${scopes}, ${seenSeq})`;
+      insert into work_version (file, n, content, author_kind, author_task, turn, summary, scopes, seen_seq)
+      values (${file!.id}, ${n}, ${v.content}, ${v.author.kind}, ${v.author.kind === "task" ? v.author.task : null}, ${v.turn}, ${v.summary}, ${v.scopes}, ${v.seenSeq})`;
     await sql`update matter set updated_at = now() where id = ${v.matter}`;
     return { file: file!.id, path: v.path, rev: n, changed: true };
   });

@@ -4,20 +4,19 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { api, message, type MatterEvent, type MatterItem, type MatterState, type Message, type Step, type Task, type WorkFile } from "./api.ts";
 import { MatterContext, PaneContext, useApp, usePane, type MatterLinks, type Pane, type PaneTarget } from "./context.tsx";
-import { ago, fileTitle, plural } from "./format.ts";
+import { ago, displayName, fileTitle, plural } from "./format.ts";
 import { Icon, iconOf, type IconName } from "./icons.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { go, href } from "./router.ts";
 import { Split } from "./ui.tsx";
 import { OriginalPane } from "./Viewer.tsx";
-import { FilesPane, ResultPane } from "./Work.tsx";
+import { ResultPane } from "./Work.tsx";
 
 type Live = {
   state: MatterState;
   running: boolean;
   /** The agent's text as it streams, per turn, until its message arrives. */
   deltas: Record<number, string>;
-  failure: string | null;
 };
 
 type Action = { kind: "load"; state: MatterState } | { kind: "event"; event: MatterEvent; seq: number | null } | { kind: "sent"; message: Message };
@@ -31,10 +30,10 @@ function upsert<T>(list: T[], item: T, same: (a: T) => boolean): T[] {
 }
 
 function reduce(live: Live | null, action: Action): Live | null {
-  if (action.kind === "load") return { state: action.state, running: action.state.matter.running, deltas: {}, failure: null };
+  if (action.kind === "load") return { state: action.state, running: action.state.matter.running, deltas: {} };
   if (!live) return live;
   const s = live.state;
-  if (action.kind === "sent") return { ...live, running: true, failure: null, state: { ...s, messages: upsert(s.messages, action.message, (m) => m.id === action.message.id) } };
+  if (action.kind === "sent") return { ...live, running: true, state: { ...s, messages: upsert(s.messages, action.message, (m) => m.id === action.message.id) } };
   const { event, seq } = action;
   // Events the snapshot already holds come again when the stream starts from the beginning.
   if (seq !== null && seq <= s.lastEvent) return live;
@@ -57,10 +56,10 @@ function reduce(live: Live | null, action: Action): Live | null {
       // Each delta carries the whole text of the current model call so far.
       return { ...live, state, deltas: { ...live.deltas, [event.turn]: event.text } };
     case "turn": {
-      if (event.state === "running") return { ...live, state, running: true, failure: null };
+      if (event.state === "running") return { ...live, state, running: true };
       const deltas = { ...live.deltas };
       delete deltas[event.turn];
-      return { ...live, state, deltas, running: false, failure: event.state === "failed" ? (event.error ?? "O agente parou com um erro.") : null };
+      return { ...live, state, deltas, running: false };
     }
   }
 }
@@ -68,16 +67,16 @@ function reduce(live: Live | null, action: Action): Live | null {
 const KINDS = ["message", "step", "turn", "file", "task", "evidence", "delta"] as const;
 
 /**
- * What the pane shows, as a stack: a result or the workspace starts it; an original opened from
- * there goes on top of it (with a way back), and opened from the conversation replaces what was on top.
+ * What the pane shows, as a stack: a result starts it; an original opened from there goes on top of
+ * it (with a way back), and opened from the conversation replaces what was on top.
  */
 function usePaneStack() {
   const [stack, setStack] = useState<PaneTarget[]>([]);
   const open = (t: PaneTarget) =>
     setStack((s) => {
-      if (t.kind === "result" || t.kind === "files") return [t];
+      if (t.kind === "result") return [t];
       const top = s.at(-1);
-      if (top && (top.kind === "result" || top.kind === "files")) return [...s, t];
+      if (top?.kind === "result") return [...s, t];
       return [...s.slice(0, -1), t];
     });
   return { stack, open, back: () => setStack((s) => s.slice(0, -1)), close: () => setStack([]) };
@@ -113,7 +112,7 @@ export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void 
           if (event.kind === "turn") onChanged();
           // A result the agent just delivered (not one the stream replays) opens beside the conversation, unless something is open there.
           const first = event.kind === "message" && event.message.role === "agent" && seq !== null && seq > loadedAt ? event.message.mentions[0] : undefined;
-          if (first && paneEmpty.current) pane.open({ kind: "result", file: first.file, version: first.version });
+          if (first && paneEmpty.current) pane.open({ kind: "result", file: first.file });
         };
         for (const k of KINDS) source.addEventListener(k, onEvent);
       },
@@ -147,7 +146,7 @@ export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void 
       },
       openWork: (path: string) => {
         const file = state?.files.find((f) => f.path === path || f.path === path.replace(/^\//, ""));
-        if (file) pane.open({ kind: "result", file: file.id, version: null });
+        if (file) pane.open({ kind: "result", file: file.id });
         else app.notify("Arquivo não encontrado.");
       },
     }),
@@ -168,25 +167,27 @@ export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void 
   let shown = null;
   if (top?.kind === "result") {
     const file = state.files.find((f) => f.id === top.file);
-    if (file) shown = <ResultPane key={`${file.id}`} matterId={id} file={file} version={top.version} onClose={pane.close} onSend={send} />;
-  } else if (top?.kind === "files") shown = <FilesPane files={state.files} onClose={pane.close} onOpen={(file) => pane.open({ kind: "result", file, version: null })} />;
-  else if (top) shown = <OriginalPane key={`${top.kind}${top.id}`} target={top} onClose={pane.close} onBack={back} onOpen={pane.open} />;
+    if (file) shown = <ResultPane key={`${file.id}`} matterId={id} file={file} onClose={pane.close} onSend={send} />;
+  } else if (top) shown = <OriginalPane key={`${top.kind}${top.id}`} target={top} onClose={pane.close} onBack={back} onOpen={pane.open} />;
 
   return (
     <MatterContext.Provider value={links}>
       <PaneContext.Provider value={paneValue}>
-        <header className="topbar">
-          <div className="topbar-title">
-            <span>{state.matter.title || "Novo assunto"}</span>
-          </div>
-          {state.files.length > 0 && (
-            <button className="btn btn-muted" aria-pressed={top?.kind === "files"} onClick={() => (top?.kind === "files" ? pane.close() : pane.open({ kind: "files" }))}>
-              <Icon name="folder" size={16} />
-              Arquivos
-            </button>
-          )}
-        </header>
-        <Split remember="matter" main={<Conversation live={live} onSend={send} current={top} />} pane={shown} />
+        {/* The pane runs the screen's full height beside the conversation and its title. */}
+        <Split
+          remember="matter"
+          main={
+            <>
+              <header className="topbar">
+                <div className="topbar-title">
+                  <span>{state.matter.title || "Novo assunto"}</span>
+                </div>
+              </header>
+              <Conversation live={live} onSend={send} current={top} />
+            </>
+          }
+          pane={shown}
+        />
       </PaneContext.Provider>
     </MatterContext.Provider>
   );
@@ -194,7 +195,7 @@ export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void 
 
 function Conversation({ live, onSend, current }: { live: Live; onSend(text: string): Promise<void>; current: PaneTarget | null }) {
   const app = useApp();
-  const { state, running, deltas, failure } = live;
+  const { state, running, deltas } = live;
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
@@ -257,7 +258,7 @@ function Conversation({ live, onSend, current }: { live: Live; onSend(text: stri
                 <Markdown text={m.text} />
                 {m.mentions.map((ref) => {
                   const f = files.get(ref.file);
-                  return f ? <ResultCard key={`${ref.file}-${ref.version}`} file={f} version={ref.version} current={current?.kind === "result" && current.file === f.id} /> : null;
+                  return f ? <ResultCard key={ref.file} file={f} current={current?.kind === "result" && current.file === f.id} /> : null;
                 })}
               </div>
             );
@@ -274,7 +275,6 @@ function Conversation({ live, onSend, current }: { live: Live; onSend(text: stri
             </div>
           )}
           {activeTasks.length > 0 && <Tasks tasks={activeTasks} />}
-          {failure && <p className="failure">{failure}</p>}
         </div>
       </div>
       <Composer onSend={onSend} placeholder={running ? "Orientar o agente…" : "Responder…"} />
@@ -338,9 +338,9 @@ function StepRow({ step, names }: { step: Step; names: Map<number, { id: number;
       {docs.length > 0 && (
         <span className="step-docs">
           {docs.map((d) => (
-            <button key={d.id} className="doc-chip" title={d.name} onClick={() => pane?.open({ kind: "node", id: d.id })}>
+            <button key={d.id} className="doc-chip" title={displayName(d.name)} onClick={() => pane?.open({ kind: "node", id: d.id })}>
               <Icon name={iconOf(d)} size={12} />
-              <span>{d.name}</span>
+              <span>{displayName(d.name)}</span>
             </button>
           ))}
         </span>
@@ -349,21 +349,18 @@ function StepRow({ step, names }: { step: Step; names: Map<number, { id: number;
   );
 }
 
-function ResultCard({ file, version, current }: { file: WorkFile; version: number; current: boolean }) {
+function ResultCard({ file, current }: { file: WorkFile; current: boolean }) {
   const pane = usePane();
-  const newer = file.rev > version;
   return (
-    <button className="result-card" aria-current={current} onClick={() => pane?.open({ kind: "result", file: file.id, version })}>
+    <button className="result-card" aria-current={current} onClick={() => pane?.open({ kind: "result", file: file.id })}>
       <span className="result-card-icon">
         <Icon name="table" size={18} />
       </span>
       <span className="result-card-text">
         <span className="result-card-title">{fileTitle(file)}</span>
-        <span className="meta">
-          v{version} · {newer ? `mais nova: v${file.rev}` : ago(file.updatedAt)}
-        </span>
+        <span className="meta">Atualizado {ago(file.updatedAt)}</span>
       </span>
-      {file.stale && !newer && <span className="tag tag-stale">Desatualizado</span>}
+      {file.stale && <span className="tag tag-stale">Desatualizado</span>}
     </button>
   );
 }
@@ -383,9 +380,7 @@ function Tasks({ tasks }: { tasks: Task[] }) {
       {tasks.map((t) => (
         <div key={t.id} className="task">
           {t.status === "running" ? <span className="spinner" /> : <span className="dot" />}
-          <span className="task-title">
-            {t.id} · {t.title}
-          </span>
+          <span className="task-title">{t.title}</span>
           <span className="task-step">{t.step ?? taskStatus[t.status]}</span>
         </div>
       ))}

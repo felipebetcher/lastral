@@ -5,7 +5,7 @@ import { renderAsync } from "docx-preview";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, fileUrl, message, type Evidence, type View } from "./api.ts";
 import { useApp, type PaneTarget } from "./context.tsx";
-import { ago, norm, readable } from "./format.ts";
+import { ago, displayName, norm, readable } from "./format.ts";
 import { Icon, iconOf } from "./icons.tsx";
 import { loadEvidence, Markdown, pagesLabel, whereOf } from "./Markdown.tsx";
 import { PaneHead } from "./ui.tsx";
@@ -33,7 +33,7 @@ export function OriginalPane({ target, onClose, onBack, onOpen }: { target: { ki
       api<View>(`/library/nodes/${target.id}/view`).then(
         (view) => {
           const v = node?.version;
-          const where = [node?.path.split("/").slice(0, -1).join(" / "), v && `v${v.n}`, v && ago(v.createdAt), v?.createdBy].filter(Boolean).join(" · ");
+          const where = [node?.path.split("/").slice(0, -1).join(" / "), v && ago(v.createdAt), v?.createdBy].filter(Boolean).join(" · ");
           setLoaded({ view, evidence: null, title: node?.name ?? "Documento", where, quote: null });
         },
         (err) => setError(message(err)),
@@ -44,7 +44,7 @@ export function OriginalPane({ target, onClose, onBack, onOpen }: { target: { ki
 
   const ev = loaded?.evidence ?? null;
   const denied = ev !== null && !ev.readable;
-  const title = denied ? "Fonte fora do seu acesso" : (loaded?.title ?? (error ? "Não foi possível abrir" : "Abrindo…"));
+  const title = denied ? "Fonte fora do seu acesso" : loaded ? displayName(loaded.title) : error ? "Não foi possível abrir" : "Abrindo…";
 
   return (
     <>
@@ -158,7 +158,7 @@ function Docx({ file, quote }: { file: string; quote: string | null }) {
   return (
     <div className="docx-view">
       {state === "loading" && <p className="loading">Carregando…</p>}
-      {state === "missing" && <p className="meta">Trecho não localizado no layout; veja a citação acima.</p>}
+      {state === "missing" && <p className="meta">Trecho não encontrado no documento; veja a citação acima.</p>}
       {state !== "loading" && state !== "ready" && state !== "missing" && <p className="error">{state}</p>}
       <div ref={body} />
     </div>

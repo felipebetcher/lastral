@@ -41,12 +41,13 @@ transcribed text). What people read is in the org's language, pt-BR: UI labels, 
 ## 3. Layer 1: the library
 
 - Folders and documents form a tree (`node`). A document has versions (`doc_version`), each pointing
-  at an original by `hash12`. People change the library only in input mode: upload, new version,
-  rename, move, archive, create or edit a Markdown note. Every change appends to `library_change`.
+  at an original by `hash12`. People change the library only in input mode: upload (a file named as
+  one already in its folder becomes its new version), rename, move, archive. Every change appends to
+  `library_change`.
 - An email's attachments are documents whose parent is the email document:
   `library/E-mails/Re Renovação contrato 014.eml/Minuta 2º aditivo 014.docx`.
-- A person adds memory or a correction by writing a Markdown note in the library. Nothing else
-  interprets or links documents at input time.
+- A person adds memory or a correction by adding a document (a note, a memo) to the library.
+  Nothing else interprets or links documents at input time.
 
 ## 4. Layer 2: the transcription
 
@@ -216,7 +217,8 @@ task.cancel(id: string): Promise<void>
 - **Results:** a work file becomes a result when a message mentions it. Every write is a new
   version. The agent's final text of a turn is its message: short, pointing at results.
 - **Turn header:** each turn appends (never edits) a block with the `work/` tree, the results and
-  their versions, what the person changed since the last turn (with a diff) and the tasks' states.
+  their versions, the library changes since the last turn and the tasks' states. Only the agent
+  writes work files: a person asks for a change in the conversation.
 - **Tasks:** depth 1. `task.start` creates `work/tasks/T<n> <title>/brief.md`; the task runs in the
   background with the same tools minus `task.*`, writes only in its folder and ends by writing
   `report.md`. At most 8 running per matter. If the lead is idle when a task ends, the task's end
@@ -251,9 +253,6 @@ GET  /api/health                   → { db: true, s3: true }
 GET  /api/library                  → { nodes: LibraryNode[] }   every node the person can read, flat
 POST /api/library/folders          { parent: id|null, name } → LibraryNode
 POST /api/library/upload           multipart: parent (id|""), file (one or more) → { nodes: LibraryNode[] }
-POST /api/library/notes            { parent, name, content } → LibraryNode   (name ends in .md)
-PUT  /api/library/notes/:id        { content } → LibraryNode                 (a new version)
-POST /api/library/nodes/:id/version  multipart: file → LibraryNode
 PATCH /api/library/nodes/:id       { name?, parent? } → LibraryNode
 POST /api/library/nodes/:id/archive → { ok: true }
 POST /api/library/nodes/:id/retry  → LibraryNode                              (re-run a failed job)
@@ -268,7 +267,6 @@ GET  /api/matters/:id              → MatterState
 POST /api/matters/:id/messages     { text } → { message: Message }   (starts a turn)
 GET  /api/matters/:id/events       SSE; `id:` is the matter event seq; resumes from Last-Event-ID
 GET  /api/matters/:id/files/:fileId/versions → { versions: WorkVersion[] }
-PUT  /api/matters/:id/files/:fileId { content, rev } → WorkVersion            (a person's edit)
 POST /api/matters/:id/share        { person } → { ok } | 409 { error, missing: string[] }
 GET  /api/evidence/:id             → Evidence
 
@@ -321,26 +319,36 @@ type MatterEvent =
 React 19, served by Bun's HTML import (`web/index.html`), one stylesheet (`web/style.css`). Notion's
 structure for browsing the library, claude.ai's for the conversation and its work, glis's own colours
 (warm near-white ground, ink text and primary action, greys, the highlighter for verified quotes).
-pt-BR throughout; labels of two or three words, no explanatory subtitles. Routes are English hashes:
+Minimal: the sidebar, the screen and the pane share one ground, parted by
+1px hairlines; no cards or shadows on the page, a shadow only on what floats (menus, the source card
+on hover, dialogs, toasts); white only where something is typed. Every colour, size, radius and space is a
+token of `web/style.css` named by its role (Radix's scale: ground, fill at rest, chosen; hairline;
+three inks): five text sizes (tiny, meta for the app's chrome, body for reading, title, big), three
+weights, radii derived by nesting, a 4px spacing grid. A hover is one veil over the thing's own
+fill, on the innermost thing under the pointer only, so hovers never add up.
+pt-BR throughout; labels of two or three words, no explanatory subtitles. The screens speak of
+documents, results and sources, never of the platform's mechanics: no versions, revisions, Markdown,
+work paths, task ids or input steps. Routes are English hashes:
 `#/library`, `#/library/<id>`, `#/matters/<id>`, `#/matters/new` (the default), `#/people`.
 
 - **Login.**
 - **Sidebar:** the organisation; "Novo assunto"; "Base de conhecimento"; the person's matters
   (newest first, a dot while the agent works); "Pessoas" for admins; the person, with "Sair".
 - **Base de conhecimento:** one tree over the whole screen, folders and documents opened by
-  chevrons (an email's attachments under it), what is open remembered. The first row, "Novo", adds
-  files, a folder or a note at the top; a folder's hover "+" adds inside it; every row's hover "…"
-  has edit note, new version, rename, move, access (for `manage`) and archive. Files dropped on a
-  folder go into it. A row shows its input step while it runs or failed (with retry), its version
-  past v1, and when it changed. A document opens in a pane on the right (the tree stays), resizable.
+  chevrons (an email's attachments under it), what is open remembered. The first row, "Novo", sends
+  files or adds a folder at the top; a folder's hover "+" adds inside it; every row's hover "…" has
+  rename, move, access (for `manage`) and archive. Files dropped on a folder go into it. A row shows
+  "Preparando" (or the page being read) while its input runs, "Não foi possível ler" with retry when
+  it failed, and when it changed. A note's name shows without ".md". A document opens in a pane on
+  the right (the tree stays), resizable.
 - **Assunto:** the conversation in a reading column, the composer under it. The agent's work in a
   turn is one line: the step it is on while it works, then "N passos · M documentos"; opened, each
   step's title with an icon for what it did and the documents it read (never code or output). A
-  card per mentioned result (its first heading, version, "Desatualizado"); a result the agent just
-  delivered opens beside the conversation. "Arquivos" in the top bar opens the `work/` tree.
-- **Pane** (beside the tree or the conversation): a result (versions, differences by word and by
-  table cell, the stale warning with "Atualizar", edit), the workspace, or an original. An original
-  opened from a result goes on top of it, with a way back.
+  card per mentioned result (its first heading, when it was updated, "Desatualizado"); a result the
+  agent just delivered opens beside the conversation. Running tasks show their title and step.
+- **Pane** (beside the tree or the conversation): a result (its newest text, when it was updated,
+  the stale warning with "Atualizar") or an original. An original opened from a result goes on top
+  of it, with a way back.
 - **Original:** PDF and images: the page render with the evidence boxes drawn over it; DOCX:
   docx-preview with the quote marked; sheet: grid with the row marked; email: headers, body and
   attachments; note: rendered Markdown. Opened at an evidence, its quote stays above it.

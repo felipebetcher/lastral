@@ -31,6 +31,11 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
+/** A library name as people read it: a note's ".md" is the platform's, not theirs. */
+export function displayName(name: string): string {
+  return name.replace(/\.md$/i, "");
+}
+
 /** A work file's name without ".md". */
 export function workTitle(path: string): string {
   return baseName(path).replace(/\.md$/i, "");
@@ -50,29 +55,15 @@ export function initials(name: string): string {
     .join("");
 }
 
-export type Tone = "neutral" | "positive" | "warning" | "danger";
-
-const steps: Record<string, string> = {
-  received: "Na fila",
-  reading: "Lendo",
-  crops: "Recortes",
-  figures: "Figuras",
-  transcribing: "Transcrevendo",
-  indexing: "Indexando",
-  done: "Pronto",
-};
-
-/** The pill a document's input shows: the step in words, and whether it runs, ended or failed. */
-export function ingestLabel(s: IngestStatus): { text: string; tone: Tone; running: boolean } {
-  if (s.state === "failed") return { text: "Falhou", tone: "danger", running: false };
-  if (s.state === "done") return { text: "Pronto", tone: "positive", running: false };
-  if (s.state === "queued") return { text: "Na fila", tone: "neutral", running: true };
-  let text = steps[s.step] ?? s.step;
-  if (s.step === "reading" && s.detail) {
-    const m = s.detail.match(/(\d+)\D+(\d+)/);
-    text = m ? `Lendo — página ${m[1]} de ${m[2]}` : `Lendo — ${s.detail}`;
-  }
-  return { text, tone: "warning", running: true };
+/**
+ * What a row says while a document is being read, in the person's terms: the pipeline's own steps
+ * (transcribing, indexing…) are the platform's business; only a reading's page count tells progress.
+ */
+export function ingestLabel(s: IngestStatus): { text: string; running: boolean } {
+  if (s.state === "failed") return { text: "Não foi possível ler", running: false };
+  if (s.state === "done") return { text: "Pronto", running: false };
+  const m = s.state === "running" && s.step === "reading" ? s.detail?.match(/(\d+)\D+(\d+)/) : null;
+  return { text: m ? `Lendo página ${m[1]} de ${m[2]}` : "Preparando", running: true };
 }
 
 export function isRunning(s: IngestStatus | null): boolean {

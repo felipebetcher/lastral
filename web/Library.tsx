@@ -5,16 +5,14 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { Access } from "./Access.tsx";
 import { api, message, type LibraryNode } from "./api.ts";
 import { PaneContext, useApp, type Pane } from "./context.tsx";
-import { ago, bytes, ingestLabel, isRunning } from "./format.ts";
+import { ago, bytes, displayName, ingestLabel, isRunning } from "./format.ts";
 import { Icon, iconOf } from "./icons.tsx";
-import { NoteEditor } from "./NoteEditor.tsx";
 import { go } from "./router.ts";
 import { AskName, Dialog, MenuButton, Split, type MenuItem } from "./ui.tsx";
 import { OriginalPane } from "./Viewer.tsx";
 
 type Modal =
   | { kind: "folder"; parent: number | null }
-  | { kind: "note"; parent: number | null; node: LibraryNode | null }
   | { kind: "rename"; node: LibraryNode }
   | { kind: "move"; node: LibraryNode }
   | { kind: "archive"; node: LibraryNode }
@@ -47,8 +45,6 @@ export function Library({ open }: { open: number | null }) {
   const [drop, setDrop] = useState<number | null | undefined>(undefined);
   const picker = useRef<HTMLInputElement>(null);
   const pickInto = useRef<number | null>(null);
-  const versionPicker = useRef<HTMLInputElement>(null);
-  const versionOf = useRef<LibraryNode | null>(null);
 
   const byParent = useMemo(() => {
     const map = new Map<number | null, LibraryNode[]>();
@@ -122,19 +118,8 @@ export function Library({ open }: { open: number | null }) {
   const addItems = (parent: number | null): MenuItem[] => [
     { label: "Enviar arquivos", icon: "upload", onSelect: () => pick(parent) },
     { label: "Nova pasta", icon: "folder", onSelect: () => setModal({ kind: "folder", parent }) },
-    { label: "Nova nota", icon: "note", onSelect: () => setModal({ kind: "note", parent, node: null }) },
   ];
   const moreItems = (node: LibraryNode): MenuItem[] => [
-    node.kind === "document" && node.name.toLowerCase().endsWith(".md") && canEdit(node) && { label: "Editar nota", icon: "pencil", onSelect: () => setModal({ kind: "note", parent: node.parent, node }) },
-    node.kind === "document" &&
-      canEdit(node) && {
-        label: "Nova versão",
-        icon: "upload",
-        onSelect: () => {
-          versionOf.current = node;
-          versionPicker.current?.click();
-        },
-      },
     canEdit(node) && { label: "Renomear", icon: "pencil", onSelect: () => setModal({ kind: "rename", node }) },
     canEdit(node) && { label: "Mover", icon: "folder", onSelect: () => setModal({ kind: "move", node }) },
     node.level === "manage" && { label: "Acesso", icon: "lock", onSelect: () => setModal({ kind: "access", node }) },
@@ -211,20 +196,6 @@ export function Library({ open }: { open: number | null }) {
             e.target.value = "";
           }}
         />
-        <input
-          ref={versionPicker}
-          type="file"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            const node = versionOf.current;
-            e.target.value = "";
-            if (!file || !node) return;
-            const form = new FormData();
-            form.set("file", file);
-            act(api(`/library/nodes/${node.id}/version`, { body: form }), `Nova versão de ${node.name} enviada`);
-          }}
-        />
       </div>
     </div>
   );
@@ -247,19 +218,20 @@ export function Library({ open }: { open: number | null }) {
       {modal?.kind === "rename" && (
         <AskName
           title="Renomear"
-          initial={modal.node.name}
+          initial={displayName(modal.node.name)}
           action="Renomear"
           onClose={() => setModal(null)}
           onSubmit={async (name) => {
-            await api(`/library/nodes/${modal.node.id}`, { method: "PATCH", body: { name } });
+            // A note's ".md" is not shown, so it is kept.
+            const hidden = modal.node.name.slice(displayName(modal.node.name).length);
+            await api(`/library/nodes/${modal.node.id}`, { method: "PATCH", body: { name: name.endsWith(hidden) ? name : name + hidden } });
             await app.reloadLibrary();
           }}
         />
       )}
-      {modal?.kind === "note" && <NoteEditor parent={modal.parent} node={modal.node} onClose={() => setModal(null)} onSaved={() => app.reloadLibrary()} />}
       {modal?.kind === "move" && <MoveDialog node={modal.node} byParent={byParent} onClose={() => setModal(null)} onMove={(parent) => act(api(`/library/nodes/${modal.node.id}`, { method: "PATCH", body: { parent } }), `${modal.node.name} movido`)} />}
       {modal?.kind === "archive" && (
-        <Dialog title={`Arquivar ${modal.node.name}?`} onClose={() => setModal(null)}>
+        <Dialog title={`Arquivar ${displayName(modal.node.name)}?`} onClose={() => setModal(null)}>
           <p className="meta">Deixa de aparecer na base e nas pesquisas.</p>
           <div className="actions">
             <button className="btn" onClick={() => setModal(null)}>
@@ -270,7 +242,7 @@ export function Library({ open }: { open: number | null }) {
               onClick={() => {
                 setModal(null);
                 if (open === modal.node.id) go({ screen: "library", open: null });
-                act(api(`/library/nodes/${modal.node.id}/archive`, { method: "POST" }), `${modal.node.name} arquivado`);
+                act(api(`/library/nodes/${modal.node.id}/archive`, { method: "POST" }), `${displayName(modal.node.name)} arquivado`);
               }}
             >
               Arquivar
@@ -339,13 +311,12 @@ function Row({
       <span className="row-icon">
         <Icon name={attachment ? "clip" : iconOf(node)} size={16} />
       </span>
-      <span className="row-name" title={node.name}>
-        {node.name}
+      <span className="row-name" title={displayName(node.name)}>
+        {displayName(node.name)}
       </span>
-      {v && v.n > 1 && <span className="row-version">v{v.n}</span>}
       <span className="row-fill" />
       {status && (
-        <span className={`row-status${node.ingest!.state === "failed" ? " failed" : ""}`} title={node.ingest!.error ?? undefined}>
+        <span className={`row-status${node.ingest!.state === "failed" ? " failed" : ""}`}>
           {status.running ? <span className="spinner" /> : <Icon name="alert" size={14} />}
           {status.text}
           {node.ingest!.state === "failed" && (
@@ -362,7 +333,7 @@ function Row({
         </span>
       )}
       {v && (
-        <span className="row-when" title={`v${v.n}${v.createdBy ? ` · ${v.createdBy}` : ""} · ${bytes(v.size)}`}>
+        <span className="row-when" title={[v.createdBy, bytes(v.size)].filter(Boolean).join(" · ")}>
           {ago(v.createdAt)}
         </span>
       )}

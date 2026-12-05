@@ -122,38 +122,6 @@ export const library = new Hono<AppEnv>()
     const all = await visibleNodes(db, person);
     return c.json({ nodes: await describe(db, all.filter((n) => ids.includes(n.id))) });
   })
-  .post("/notes", async (c) => {
-    const db = c.get("db");
-    const person = c.get("person").id;
-    const body = await c.req.json<{ parent?: number | null; name: string; content: string }>();
-    const parent = parentOf(body.parent);
-    await need(db, person, parent, "edit");
-    const name = body.name.trim().toLowerCase().endsWith(".md") ? body.name : `${body.name.trim()}.md`;
-    const id = await addDocument(db, c.get("org"), person, parent, name, new TextEncoder().encode(body.content), "text/markdown");
-    return c.json(await nodeFor(db, person, id));
-  })
-  .put("/notes/:id", async (c) => {
-    const db = c.get("db");
-    const person = c.get("person").id;
-    const id = Number(c.req.param("id"));
-    await need(db, person, id, "edit");
-    const { content } = await c.req.json<{ content: string }>();
-    const [node] = await db<{ parent: number | null; name: string }[]>`select parent, name from node where id = ${id}`;
-    await addDocument(db, c.get("org"), person, node!.parent, node!.name, new TextEncoder().encode(content), "text/markdown");
-    return c.json(await nodeFor(db, person, id));
-  })
-  .post("/nodes/:id/version", async (c) => {
-    const db = c.get("db");
-    const person = c.get("person").id;
-    const id = Number(c.req.param("id"));
-    await need(db, person, id, "edit");
-    const file = (await c.req.formData()).get("file");
-    if (!file || typeof file === "string") throw new LibraryError(400, "Envie um arquivo.");
-    const [node] = await db<{ parent: number | null; name: string; kind: string }[]>`select parent, name, kind from node where id = ${id}`;
-    if (node!.kind !== "document") throw new LibraryError(400, "Só documentos têm versões.");
-    await addDocument(db, c.get("org"), person, node!.parent, node!.name, new Uint8Array(await file.arrayBuffer()), file.type);
-    return c.json(await nodeFor(db, person, id));
-  })
   .patch("/nodes/:id", async (c) => {
     const db = c.get("db");
     const person = c.get("person").id;

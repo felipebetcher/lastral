@@ -3,7 +3,7 @@
 // `[[library/…]]` and `[[work/…]]` as links with the icon of what they open; review-table cells that
 // start with **Conflito:** or **Lacuna:** tinted, and every table in its own horizontal scroll.
 import MarkdownIt from "markdown-it";
-import { baseName, workTitle } from "./format.ts";
+import { baseName, displayName, workTitle } from "./format.ts";
 import { iconHtml, iconOf } from "./icons.tsx";
 
 export type Ref = { kind: "evidence" | "library" | "work"; target: string };
@@ -22,8 +22,8 @@ export function refLabel(ref: Ref): string {
   if (ref.kind === "work") return workTitle(ref.target);
   const parts = ref.target.split("/");
   const file = parts.findIndex((p) => /\.[a-z0-9]{2,5}$/i.test(p));
-  if (file < 0 || file === parts.length - 1) return baseName(ref.target);
-  return `${parts[file]} › ${parts[parts.length - 1]}`;
+  if (file < 0 || file === parts.length - 1) return displayName(baseName(ref.target));
+  return `${displayName(parts[file]!)} › ${parts[parts.length - 1]}`;
 }
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
@@ -43,7 +43,7 @@ md.inline.ruler.before("link", "glis_ref", (state, silent) => {
 });
 
 /** The numbers a text gives its citations: each evidence its place among those it cites, first come first. */
-export type Cites = Map<string, number>;
+type Cites = Map<string, number>;
 
 md.renderer.rules.glis_ref = (tokens, idx, _options, env) => {
   const ref = tokens[idx]!.meta as Ref;
@@ -84,8 +84,8 @@ md.core.ruler.push("glis_cells", (state) => {
   }
 });
 
-/** What a render may know: the numbers its citations take, and what the matter's work files are called. */
-export type RenderEnv = { cites?: Cites; workTitle?: (path: string) => string | null };
+/** What a render may know: what the matter's work files are called. */
+export type RenderEnv = { workTitle?: (path: string) => string | null };
 
 export function renderMarkdown(text: string, env: RenderEnv = {}): string {
   return md.render(text, { ...env });
@@ -93,11 +93,4 @@ export function renderMarkdown(text: string, env: RenderEnv = {}): string {
 
 export function renderInline(text: string, env: RenderEnv = {}): string {
   return md.renderInline(text, { ...env });
-}
-
-/** The numbers `text` gives its citations, for parts of it rendered apart (a table's cells in a diff). */
-export function citesOf(text: string): Cites {
-  const cites: Cites = new Map();
-  for (const m of text.matchAll(/\[\[(E\d+)\]\]/g)) if (!cites.has(m[1]!)) cites.set(m[1]!, cites.size + 1);
-  return cites;
 }

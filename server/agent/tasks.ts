@@ -131,7 +131,7 @@ export async function taskEnded(a: AgentRef, person: number, cancelled: boolean)
   await announce(db, a.org, a.matter, t.id);
   if (awaited.has(t.id)) return;
   const label = { done: "concluída", failed: "falhou", partial: "terminou sem relatório" }[state as "done" | "failed" | "partial"];
-  const message = await addMessage(db, { matter: a.matter, role: "notice", text: `Tarefa T${t.n} "${t.title}": ${label}.`, author: null, turn: null });
+  const message = await addMessage(db, { matter: a.matter, role: "notice", text: `Tarefa "${t.title}": ${label}.`, author: null, turn: null });
   await emit(db, a.org, a.matter, { kind: "message", message });
   const r = await reportOf(db, a.matter, { ...t, state });
   deliver({ org: a.org, matter: a.matter, task: null }, person, {

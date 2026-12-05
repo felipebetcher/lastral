@@ -1,16 +1,13 @@
 // Rendered Markdown whose citations and links open what they name in the pane beside the screen: a
 // citation opens the original at its quote (its source shows on hover, a scan's passage cropped from
 // the page), a document link the document, a result link the result.
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { api, fileUrl, type Box, type Evidence, type LibraryNode } from "./api.ts";
 import { MatterContext, nodeOfPath, useApp, usePane } from "./context.tsx";
-import { baseName, readable } from "./format.ts";
+import { baseName, displayName, readable } from "./format.ts";
 import { Icon, iconOf } from "./icons.tsx";
-import { parseRef, renderInline, renderMarkdown, type Cites } from "./markdown.ts";
+import { parseRef, renderInline, renderMarkdown } from "./markdown.ts";
 import { go } from "./router.ts";
-
-/** The numbers shared by the parts of one text rendered apart (a diff's cells). */
-export const CitesContext = createContext<Cites | null>(null);
 
 const fetched = new Map<string, Promise<Evidence>>();
 
@@ -31,12 +28,11 @@ export function Markdown({ text, inline = false, className = "" }: { text: strin
   const app = useApp();
   const pane = usePane();
   const matter = useContext(MatterContext);
-  const shared = useContext(CitesContext);
   const workTitle = matter?.title;
   const html = useMemo(() => {
-    const env = { cites: shared ?? undefined, workTitle };
+    const env = { workTitle };
     return inline ? renderInline(text, env) : renderMarkdown(text, env);
-  }, [text, inline, shared, workTitle]);
+  }, [text, inline, workTitle]);
   const [hover, setHover] = useState<Hover | null>(null);
   const hovered = useRef<string | null>(null);
   const root = useRef<HTMLElement | null>(null);
@@ -127,7 +123,7 @@ export function SourceCard({ evidence }: { evidence: Evidence }) {
     <div className="source-card">
       <div className="source-doc">
         <Icon name={iconOf({ kind: "document", name: doc })} size={14} />
-        <span>{doc}</span>
+        <span>{displayName(doc)}</span>
       </div>
       {where && <div className="source-where">{where}</div>}
       {image && boxes.length > 0 && <Crop image={image} boxes={boxes} />}
