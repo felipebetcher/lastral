@@ -109,4 +109,9 @@ export type MatterEvent =
   | { kind: "file"; file: WorkFile }
   | { kind: "task"; task: Task }
   | { kind: "evidence"; evidence: Evidence }
+  /**
+   * The agent's message as it streams: `text` is everything written so far in the current model
+   * call (it replaces the previous delta; it may restart from "" after a step). Sent live only,
+   * without an SSE id; the `message` event carries the final text.
+   */
   | { kind: "delta"; turn: number; text: string };
