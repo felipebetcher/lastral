@@ -1,0 +1,4 @@
+{
+  "app": "bun infra/app.ts",
+  "output": "infra/cdk.out"
+}

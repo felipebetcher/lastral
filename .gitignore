@@ -1,0 +1,5 @@
+node_modules
+data
+.env
+infra/cdk.out
+cdk.context.json
