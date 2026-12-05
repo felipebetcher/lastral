@@ -1,7 +1,7 @@
-// The small parts the screens share: a dialog, a "more" menu, a status pill, a form's error line.
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+// The small parts the screens share: a dialog, a menu behind a button, the split that opens a pane
+// beside a screen (resizable, its width remembered), the pane's head, and Escape handling.
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons.tsx";
-import type { Tone } from "./format.ts";
 
 export function Dialog({ title, onClose, children, wide = false }: { title: string; onClose(): void; children: ReactNode; wide?: boolean }) {
   useEscape(onClose);
@@ -10,7 +10,7 @@ export function Dialog({ title, onClose, children, wide = false }: { title: stri
       <div className={`dialog${wide ? " dialog-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="dialog-head">
           <h2>{title}</h2>
-          <button className="k-pill k-pill-plain k-pill-small k-pill-round" onClick={onClose} aria-label="Fechar">
+          <button className="btn btn-sm btn-icon" onClick={onClose} aria-label="Fechar">
             <Icon name="close" size={16} />
           </button>
         </div>
@@ -21,7 +21,7 @@ export function Dialog({ title, onClose, children, wide = false }: { title: stri
 }
 
 /** A dialog that asks one name: a new folder, a rename. */
-export function AskName({ title, label, initial = "", action, onClose, onSubmit }: { title: string; label: string; initial?: string; action: string; onClose(): void; onSubmit(name: string): Promise<void> }) {
+export function AskName({ title, initial = "", action, onClose, onSubmit }: { title: string; initial?: string; action: string; onClose(): void; onSubmit(name: string): Promise<void> }) {
   const [name, setName] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,27 +41,25 @@ export function AskName({ title, label, initial = "", action, onClose, onSubmit 
   return (
     <Dialog title={title} onClose={onClose}>
       <form className="form" onSubmit={submit}>
-        <label className="k-field">
-          <span className="k-label">{label}</span>
-          <span className="k-input">
-            <input
-              autoFocus
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onFocus={(e) => {
-                // A rename selects the name and leaves the extension alone.
-                const dot = e.target.value.lastIndexOf(".");
-                e.target.setSelectionRange(0, dot > 0 ? dot : e.target.value.length);
-              }}
-            />
-          </span>
-        </label>
-        {error && <p className="k-error">{error}</p>}
-        <div className="form-actions">
-          <button type="button" className="k-pill k-pill-plain" onClick={onClose}>
+        <span className="input">
+          <input
+            autoFocus
+            aria-label="Nome"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onFocus={(e) => {
+              // A rename selects the name and leaves the extension alone.
+              const dot = e.target.value.lastIndexOf(".");
+              e.target.setSelectionRange(0, dot > 0 ? dot : e.target.value.length);
+            }}
+          />
+        </span>
+        {error && <p className="error">{error}</p>}
+        <div className="actions">
+          <button type="button" className="btn" onClick={onClose}>
             Cancelar
           </button>
-          <button className="k-pill k-pill-ink" disabled={busy || !name.trim()}>
+          <button className="btn btn-primary" disabled={busy || !name.trim()}>
             {action}
           </button>
         </div>
@@ -70,67 +68,154 @@ export function AskName({ title, label, initial = "", action, onClose, onSubmit 
   );
 }
 
-export type MenuItem = { label: string; icon?: IconName; danger?: boolean; onSelect(): void } | null | false;
+export type MenuItem = { label: string; icon?: IconName; danger?: boolean; onSelect(): void } | "separator" | null | false;
 
-export function More({ items, label = "Mais ações" }: { items: MenuItem[]; label?: string }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+/** A button that opens a menu under it (above it near the bottom of the screen), aligned to its right edge. */
+export function MenuButton({ items, label, icon = "more", text, className = "btn btn-sm btn-icon", align = "end" }: { items: MenuItem[]; label: string; icon?: IconName | null; text?: ReactNode; className?: string; align?: "start" | "end" }) {
+  const [at, setAt] = useState<{ x: number; y: number; up: boolean } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!open) return;
-    const close = (e: Event) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    if (!at) return;
+    const close = (e: Event) => {
+      const t = e.target as Node;
+      if (!pop.current?.contains(t) && !button.current?.contains(t)) setAt(null);
+    };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
-  useEscape(() => setOpen(false), open);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      window.removeEventListener("resize", close);
+    };
+  }, [at]);
+  useEscape(() => setAt(null), at !== null);
   const shown = items.filter((i): i is Exclude<MenuItem, null | false> => !!i);
-  if (shown.length === 0) return null;
+  if (!shown.some((i) => i !== "separator")) return null;
   return (
-    <div className="more" ref={ref}>
+    <>
       <button
-        className="k-pill k-pill-plain k-pill-small k-pill-round more-button"
-        aria-label={label}
-        aria-expanded={open}
+        ref={button}
+        className={className}
+        aria-label={text ? undefined : label}
+        title={text ? undefined : label}
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
         onClick={(e) => {
           e.stopPropagation();
-          setOpen(!open);
+          if (at) return setAt(null);
+          const r = e.currentTarget.getBoundingClientRect();
+          const up = r.bottom + 260 > window.innerHeight;
+          setAt({ x: align === "end" ? r.right : r.left, y: up ? r.top - 4 : r.bottom + 4, up });
         }}
       >
-        <Icon name="more" size={16} />
+        {icon && <Icon name={icon} size={16} />}
+        {text}
       </button>
-      {open && (
-        <ul className="k-menu" role="menu">
-          {shown.map((item) => (
-            <li key={item.label}>
-              <button
-                role="menuitem"
-                className={item.danger ? "danger" : ""}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setOpen(false);
-                  item.onSelect();
-                }}
-              >
-                {item.icon && <Icon name={item.icon} size={16} />}
-                {item.label}
-              </button>
-            </li>
-          ))}
-        </ul>
+      {at && (
+        <div
+          ref={pop}
+          className="pop"
+          style={{ left: at.x, top: at.y, transform: `translate(${align === "end" ? "-100%" : "0"}, ${at.up ? "-100%" : "0"})` }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <ul className="menu" role="menu">
+            {shown.map((item, i) =>
+              item === "separator" ? (
+                <li key={`s${i}`} className="menu-sep" role="separator" />
+              ) : (
+                <li key={item.label}>
+                  <button
+                    role="menuitem"
+                    className={`menu-item${item.danger ? " danger" : ""}`}
+                    onClick={() => {
+                      setAt(null);
+                      item.onSelect();
+                    }}
+                  >
+                    {item.icon && <Icon name={item.icon} size={16} />}
+                    {item.label}
+                  </button>
+                </li>
+              ),
+            )}
+          </ul>
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
-export function StatusPill({ text, tone, pulse = false }: { text: string; tone: Tone; pulse?: boolean }) {
+export function Status({ text, tone, pulse = false }: { text: string; tone: "neutral" | "positive" | "warning" | "danger"; pulse?: boolean }) {
   return (
-    <span className={`status-pill k-tone-${tone}`}>
-      <span className={`k-dot${pulse ? " k-dot-pulse" : ""}`} />
+    <span className={`status tone-${tone}`}>
+      <span className={`dot${pulse ? " dot-pulse" : ""}`} />
       {text}
     </span>
   );
 }
 
-// Escape closes only what was opened last: a menu in a dialog over the viewer closes alone.
+/**
+ * A screen with a pane open beside it, as Notion opens a page from a list and claude.ai an artifact
+ * from the conversation: the screen keeps working on the left. The pane's share of the width is
+ * dragged at its edge and remembered per kind of screen.
+ */
+export function Split({ main, pane, remember }: { main: ReactNode; pane: ReactNode | null; remember: string }) {
+  const key = `glis.pane.${remember}`;
+  const [share, setShare] = useState(() => Number(localStorage.getItem(key)) || 0.5);
+  const [dragging, setDragging] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const move = (e: PointerEvent) => {
+    if (!dragging || !box.current) return;
+    const r = box.current.getBoundingClientRect();
+    setShare(Math.min(0.72, Math.max(0.3, (r.right - e.clientX) / r.width)));
+  };
+  return (
+    <div className="split" ref={box} onPointerMove={move}>
+      <div className="split-main">{main}</div>
+      {pane && (
+        <aside className="split-pane" style={{ width: `calc(${share * 100}% - 8px)` }}>
+          <div
+            className={`resizer${dragging ? " dragging" : ""}`}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDragging(true);
+            }}
+            onPointerUp={() => {
+              setDragging(false);
+              localStorage.setItem(key, String(share));
+            }}
+            onPointerMove={move}
+          />
+          {pane}
+        </aside>
+      )}
+    </div>
+  );
+}
+
+/** The head of a pane: what it shows, its tools, and its close (with a back, when it was opened from another pane). */
+export function PaneHead({ icon, title, onClose, onBack, children }: { icon: IconName; title: ReactNode; onClose(): void; onBack?: () => void; children?: ReactNode }) {
+  useEscape(onClose);
+  return (
+    <header className="pane-head">
+      {onBack && (
+        <button className="btn btn-icon" onClick={onBack} aria-label="Voltar" title="Voltar">
+          <Icon name="back" size={16} />
+        </button>
+      )}
+      <div className="pane-title">
+        <Icon name={icon} size={16} />
+        <span className="pane-title-text">{title}</span>
+      </div>
+      {children}
+      <button className="btn btn-icon" onClick={onClose} aria-label="Fechar" title="Fechar">
+        <Icon name="close" size={16} />
+      </button>
+    </header>
+  );
+}
+
+// Escape closes only what was opened last: a menu in a dialog over a pane closes alone.
 const escapes: { current: () => void }[] = [];
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") escapes[escapes.length - 1]?.current();

@@ -1,4 +1,4 @@
-// A Markdown note in the library: written on the left, read on the right; saved as "<name>.md".
+// A Markdown note in the knowledge base: written on the left, read on the right; saved as "<name>.md".
 import { useEffect, useState } from "react";
 import { api, message, type LibraryNode, type View } from "./api.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -39,33 +39,32 @@ export function NoteEditor({ parent, node, onClose, onSaved }: { parent: number 
   return (
     <Dialog title={node ? `Editar ${node.name}` : "Nova nota"} onClose={onClose} wide>
       {!node && (
-        <label className="k-field">
-          <span className="k-label">Título</span>
-          <span className="k-input">
+        <label className="field">
+          <span>Título</span>
+          <span className="input">
             <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Signatário do Contrato 014" />
-            <span className="k-unit">.md</span>
+            <span className="suffix">.md</span>
           </span>
         </label>
       )}
       <div className="note-split">
         <textarea
-          className="k-box note-text"
+          className="area"
           value={content}
           disabled={!loaded}
           autoFocus={!!node}
           onChange={(e) => setContent(e.target.value)}
-          placeholder={"Escreva em Markdown.\n\n## Observação\nO nome ilegível na assinatura é João Pereira."}
+          placeholder="Escreva em Markdown"
         />
-        <div className="note-preview">{content.trim() ? <Markdown text={content} /> : <p className="meta">A pré-visualização aparece aqui.</p>}</div>
+        <div className="note-preview">{content.trim() && <Markdown text={content} />}</div>
       </div>
-      {error && <p className="k-error">{error}</p>}
-      <div className="form-actions">
-        <span className="meta form-hint">{node ? "Salvar cria uma nova versão." : "A nota entra no acervo e nas pesquisas."}</span>
-        <button className="k-pill k-pill-plain" onClick={onClose}>
+      {error && <p className="error">{error}</p>}
+      <div className="actions">
+        <button className="btn" onClick={onClose}>
           Cancelar
         </button>
-        <button className="k-pill k-pill-ink" onClick={save} disabled={busy || !loaded || (!node && !name.trim())}>
-          {busy ? "Salvando…" : "Salvar nota"}
+        <button className="btn btn-primary" onClick={save} disabled={busy || !loaded || (!node && !name.trim())}>
+          {busy ? "Salvando…" : "Salvar"}
         </button>
       </div>
     </Dialog>

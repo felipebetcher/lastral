@@ -1,30 +1,33 @@
-// A hash router: "#/acervo/12", "#/assuntos/3", "#/assuntos/novo", "#/admin". The hash keeps every
-// screen a plain reload of the one HTML page the server serves.
+// A hash router: "#/library", "#/library/12" (document 12 open beside the tree), "#/matters/3",
+// "#/matters/new", "#/people". The hash keeps every screen a plain reload of the one HTML page the
+// server serves. With no hash, a new matter: asking is what people come for.
 import { useSyncExternalStore } from "react";
 
 export type Route =
-  | { screen: "library"; folder: number | null }
+  | { screen: "library"; open: number | null }
   | { screen: "matter"; id: number }
   | { screen: "new-matter" }
-  | { screen: "admin" };
+  | { screen: "people" };
 
 function parse(hash: string): Route {
   const [screen, arg] = hash.replace(/^#\/?/, "").split("/");
-  if (screen === "assuntos") return arg && /^\d+$/.test(arg) ? { screen: "matter", id: Number(arg) } : { screen: "new-matter" };
-  if (screen === "admin") return { screen: "admin" };
-  return { screen: "library", folder: arg && /^\d+$/.test(arg) ? Number(arg) : null };
+  const n = arg && /^\d+$/.test(arg) ? Number(arg) : null;
+  if (screen === "library") return { screen: "library", open: n };
+  if (screen === "matters" && n !== null) return { screen: "matter", id: n };
+  if (screen === "people") return { screen: "people" };
+  return { screen: "new-matter" };
 }
 
 export function href(route: Route): string {
   switch (route.screen) {
     case "library":
-      return route.folder === null ? "#/acervo" : `#/acervo/${route.folder}`;
+      return route.open === null ? "#/library" : `#/library/${route.open}`;
     case "matter":
-      return `#/assuntos/${route.id}`;
+      return `#/matters/${route.id}`;
     case "new-matter":
-      return "#/assuntos/novo";
-    case "admin":
-      return "#/admin";
+      return "#/matters/new";
+    case "people":
+      return "#/people";
   }
 }
 

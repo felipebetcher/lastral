@@ -10,14 +10,15 @@ export const files = new Hono<AppEnv>().get("/:name", async (c) => {
   const db = c.get("db");
   const name = c.req.param("name");
   if (!/^[0-9a-f]{12}\.[a-z0-9]+$/.test(name)) return c.json({ error: "Arquivo não encontrado." }, 404);
-  const docs = (await visibleNodes(db, c.get("person").id)).filter((n) => n.kind === "document").map((n) => n.id);
-  const [allowed] = docs.length
-    ? await db`
-        select 1 from doc_version v left join transcription t on t.hash = v.hash
-        where v.node in ${db(docs)}
-          and (v.hash || '.' || v.ext = ${name} or ${name} = any(t.parts) or ${name} = any(t.page_images))
-        limit 1`
-    : [];
+  // The documents the name belongs to and what the person reads, asked together.
+  const [owners, visible] = await Promise.all([
+    db<{ node: number }[]>`
+      select v.node from doc_version v left join transcription t on t.hash = v.hash
+      where v.hash || '.' || v.ext = ${name} or ${name} = any(t.parts) or ${name} = any(t.page_images)`,
+    visibleNodes(db, c.get("person").id),
+  ]);
+  const readable = new Set(visible.map((n) => n.id));
+  const allowed = owners.some((o) => readable.has(o.node));
   if (!allowed) return c.json({ error: "Arquivo não encontrado." }, 404);
   const bytes = await get(keys.file(c.get("org"), name));
   return c.body(bytes as Uint8Array<ArrayBuffer>, 200, {

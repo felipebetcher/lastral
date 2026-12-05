@@ -29,22 +29,19 @@ export function Admin() {
   };
 
   return (
-    <div className="screen admin">
-      <header className="screen-head">
-        <h1 className="screen-title">Pessoas</h1>
-        <div className="head-actions">
-          <button className="k-pill k-pill-ink k-pill-small" onClick={() => setCreating(true)}>
+    <div className="page">
+      <div className="page-inner">
+        <div className="page-head">
+          <h1 className="page-title">Pessoas</h1>
+          <button className="btn btn-primary" onClick={() => setCreating(true)}>
             <Icon name="plus" size={16} />
             Nova pessoa
           </button>
         </div>
-      </header>
-      <div className="admin-body">
-        <p className="k-hint">Quem é administrador gerencia pessoas e acessos, mas não lê o acervo por isso. O acesso a pastas e documentos se concede no Acervo, em “Acesso”.</p>
-        {error && <p className="k-error">{error}</p>}
-        {people === null && !error && <p className="k-loading">Carregando…</p>}
+        {error && <p className="error">{error}</p>}
+        {people === null && !error && <p className="loading">Carregando…</p>}
         {people && (
-          <table className="k-table people-table">
+          <table className="people">
             <thead>
               <tr>
                 <th>Nome</th>
@@ -57,20 +54,20 @@ export function Admin() {
               {people.map((p) => (
                 <tr key={p.id}>
                   <td>
-                    <span className="person-cell">
+                    <span className="who">
                       <span className="avatar">{initials(p.name)}</span>
                       {p.name}
                     </span>
                   </td>
                   <td className="meta">{p.email}</td>
                   <td>
-                    <label className="switch">
+                    <label className="check">
                       <input type="checkbox" checked={p.isAdmin} disabled={p.id === app.person.id} onChange={() => toggleAdmin(p)} />
                       <span>{p.isAdmin ? "Sim" : "Não"}</span>
                     </label>
                   </td>
-                  <td className="row-actions">
-                    <button className="k-pill k-pill-plain k-pill-small" onClick={() => setPassword(p)}>
+                  <td>
+                    <button className="btn btn-sm btn-muted" onClick={() => setPassword(p)}>
                       Trocar senha
                     </button>
                   </td>
@@ -85,7 +82,7 @@ export function Admin() {
           onClose={() => setCreating(false)}
           onCreated={(p) => {
             setPeople((list) => [...(list ?? []), p]);
-            app.notify(`Pessoa criada: ${p.name}.`);
+            app.notify(`${p.name} criada`);
           }}
         />
       )}
@@ -113,35 +110,35 @@ function CreatePerson({ onClose, onCreated }: { onClose(): void; onCreated(p: Pe
   return (
     <Dialog title="Nova pessoa" onClose={onClose}>
       <form className="form" onSubmit={submit}>
-        <label className="k-field">
-          <span className="k-label">Nome</span>
-          <span className="k-input">
+        <label className="field">
+          <span>Nome</span>
+          <span className="input">
             <input autoFocus required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </span>
         </label>
-        <label className="k-field">
-          <span className="k-label">E-mail</span>
-          <span className="k-input">
+        <label className="field">
+          <span>E-mail</span>
+          <span className="input">
             <input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           </span>
         </label>
-        <label className="k-field">
-          <span className="k-label">Senha inicial</span>
-          <span className="k-input">
+        <label className="field">
+          <span>Senha inicial</span>
+          <span className="input">
             <input type="password" required minLength={6} autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
           </span>
         </label>
-        <label className="switch">
+        <label className="check">
           <input type="checkbox" checked={form.isAdmin} onChange={(e) => setForm({ ...form, isAdmin: e.target.checked })} />
           <span>Administrador</span>
         </label>
-        {error && <p className="k-error">{error}</p>}
-        <div className="form-actions">
-          <button type="button" className="k-pill k-pill-plain" onClick={onClose}>
+        {error && <p className="error">{error}</p>}
+        <div className="actions">
+          <button type="button" className="btn" onClick={onClose}>
             Cancelar
           </button>
-          <button className="k-pill k-pill-ink" disabled={busy}>
-            Criar pessoa
+          <button className="btn btn-primary" disabled={busy}>
+            Criar
           </button>
         </div>
       </form>
@@ -157,7 +154,7 @@ function ChangePassword({ person, onClose }: { person: Person; onClose(): void }
     e.preventDefault();
     try {
       await api(`/admin/people/${person.id}`, { method: "PATCH", body: { password } });
-      app.notify(`Senha de ${person.name} alterada.`);
+      app.notify(`Senha de ${person.name} trocada`);
       onClose();
     } catch (err) {
       setError(message(err));
@@ -166,18 +163,18 @@ function ChangePassword({ person, onClose }: { person: Person; onClose(): void }
   return (
     <Dialog title={`Trocar a senha de ${person.name}`} onClose={onClose}>
       <form className="form" onSubmit={submit}>
-        <label className="k-field">
-          <span className="k-label">Nova senha</span>
-          <span className="k-input">
+        <label className="field">
+          <span>Nova senha</span>
+          <span className="input">
             <input type="password" autoFocus required minLength={6} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </span>
         </label>
-        {error && <p className="k-error">{error}</p>}
-        <div className="form-actions">
-          <button type="button" className="k-pill k-pill-plain" onClick={onClose}>
+        {error && <p className="error">{error}</p>}
+        <div className="actions">
+          <button type="button" className="btn" onClick={onClose}>
             Cancelar
           </button>
-          <button className="k-pill k-pill-ink">Trocar senha</button>
+          <button className="btn btn-primary">Trocar</button>
         </div>
       </form>
     </Dialog>

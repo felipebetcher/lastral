@@ -2,6 +2,7 @@
 // (docs/design.md, section 4). `layout` and `toMarkdown` are pure, so a saved Textract response
 // can be mapped again without AWS; `translate` adds the renders, crops and figure descriptions.
 import type { Block } from "@aws-sdk/client-textract";
+import sharp from "sharp";
 import { partName, type Engine, type FigureType, type Part, type Word } from "../engine.ts";
 import { describeFigure, type Figure } from "../figures.ts";
 import { coloredInk, crop, renderPages, type Box } from "../render.ts";
@@ -435,7 +436,8 @@ export const pdfEngine: Engine = {
       return name;
     };
     const facs = rendered.map((p) => add(p.facs.bytes, p.facs.ext, p.facs.mime));
-    const pageImages = rendered.map((p) => add(p.png, "png", "image/png"));
+    // The viewer shows every page: WebP keeps a page a fraction of the PNG's size.
+    const pageImages = await Promise.all(rendered.map(async (p) => add(new Uint8Array(await sharp(p.png).webp({ quality: 82 }).toBuffer()), "webp", "image/webp")));
 
     await input.progress("crops");
     type Ask = { id: string; png: Uint8Array; hint?: FigureType; nearbyText?: string; stampOnly: boolean };

@@ -2,13 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Admin } from "./Admin.tsx";
 import { api, SIGNED_OUT, type LibraryNode, type MatterItem, type Person } from "./api.ts";
-import { AppContext, type App, type ViewerTarget } from "./context.tsx";
+import { AppContext, type App } from "./context.tsx";
 import { Library } from "./Library.tsx";
 import { Login } from "./Login.tsx";
 import { MatterScreen, NewMatter } from "./Matter.tsx";
 import { useRoute } from "./router.ts";
 import { Sidebar } from "./Sidebar.tsx";
-import { Viewer } from "./Viewer.tsx";
 
 type Me = { person: Person; org: { slug: string; name: string } };
 
@@ -29,7 +28,6 @@ function Signed({ me, onSignOut }: { me: Me; onSignOut(): void }) {
   const route = useRoute();
   const [nodes, setNodes] = useState<LibraryNode[] | null>(null);
   const [matters, setMatters] = useState<MatterItem[] | null>(null);
-  const [viewer, setViewer] = useState<ViewerTarget | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: "neutral" | "danger"; at: number } | null>(null);
 
   const reloadLibrary = useCallback(async () => {
@@ -59,7 +57,6 @@ function Signed({ me, onSignOut }: { me: Me; onSignOut(): void }) {
       org: me.org,
       nodes,
       reloadLibrary,
-      openViewer: setViewer,
       notify: (text, tone = "neutral") => setToast({ text, tone, at: Date.now() }),
     }),
     [me, nodes, reloadLibrary],
@@ -67,16 +64,15 @@ function Signed({ me, onSignOut }: { me: Me; onSignOut(): void }) {
 
   return (
     <AppContext.Provider value={app}>
-      <div className="shell">
+      <div className="app">
         <Sidebar route={route} matters={matters} onSignOut={onSignOut} />
         <main className="main">
-          {route.screen === "library" && <Library folder={route.folder} />}
+          {route.screen === "library" && <Library open={route.open} />}
           {route.screen === "matter" && <MatterScreen key={route.id} id={route.id} onChanged={reloadMatters} />}
-          {route.screen === "new-matter" && <NewMatter matters={matters} onCreated={reloadMatters} />}
-          {route.screen === "admin" && (me.person.isAdmin ? <Admin /> : <p className="empty-screen">Só administradores veem esta tela.</p>)}
+          {route.screen === "new-matter" && <NewMatter onCreated={reloadMatters} />}
+          {route.screen === "people" && (me.person.isAdmin ? <Admin /> : <p className="empty page-inner">Só administradores veem esta tela.</p>)}
         </main>
       </div>
-      {viewer && <Viewer target={viewer} onClose={() => setViewer(null)} onOpen={setViewer} />}
       {toast && (
         <div key={toast.at} className={`toast${toast.tone === "danger" ? " toast-danger" : ""}`} role="status">
           {toast.text}

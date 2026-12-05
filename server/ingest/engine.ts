@@ -23,7 +23,7 @@ export type Translation = {
   markdown: string;
   parts: Part[];
   words: Word[];
-  /** For paged formats, the name of the PNG render of each page, in order ("<hash12>.png"). */
+  /** For paged formats, the name of the WebP render of each page, in order ("<hash12>.webp"). */
   pageImages: string[];
   pages: number | null;
   children: Child[];
@@ -57,6 +57,7 @@ export function partName(bytes: Uint8Array, ext: string): string {
 const mimes: Record<string, string> = {
   pdf: "application/pdf",
   png: "image/png",
+  webp: "image/webp",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
   tif: "image/tiff",

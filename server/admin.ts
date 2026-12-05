@@ -1,7 +1,7 @@
 // People of the organization, for admins.
 import { Hono } from "hono";
 import type { Person } from "./api-types.ts";
-import { createPerson } from "./auth.ts";
+import { createPerson, forgetSessions } from "./auth.ts";
 import type { AppEnv } from "./context.ts";
 import { sql } from "./db.ts";
 
@@ -23,6 +23,7 @@ export const admin = new Hono<AppEnv>()
       update person set name = coalesce(${body.name ?? null}, name), is_admin = coalesce(${body.isAdmin ?? null}, is_admin)
       where id = ${id} returning id, name, email, is_admin as "isAdmin"`;
     if (!person) return c.json({ error: "Pessoa não encontrada." }, 404);
+    forgetSessions(c.get("org"), id);
     if (body.password) {
       await sql()`update public.login set password_hash = ${await Bun.password.hash(body.password)} where email = ${person.email}`;
     }

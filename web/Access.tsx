@@ -46,9 +46,8 @@ export function Access({ node, onClose }: { node: LibraryNode; onClose(): void }
   const candidates = people.filter((p) => !direct.some((g) => g.person === p.id));
 
   return (
-    <Dialog title={`Acesso a ${node.name}`} onClose={onClose}>
-      <p className="k-hint">Quem tem acesso a uma pasta tem o mesmo acesso a tudo o que está dentro dela. Acessos só se somam.</p>
-      {grants === null && !error && <p className="k-loading">Carregando…</p>}
+    <Dialog title={`Acesso · ${node.name}`} onClose={onClose}>
+      {grants === null && !error && <p className="loading">Carregando…</p>}
       {grants && (
         <ul className="grants">
           {direct.map((g) => (
@@ -56,9 +55,9 @@ export function Access({ node, onClose }: { node: LibraryNode; onClose(): void }
               <span className="avatar">{initials(name(g.person))}</span>
               <span className="grant-who">
                 <span>{name(g.person)}</span>
-                {g.grantedBy && <span className="meta">concedido por {g.grantedBy}</span>}
+                {g.grantedBy && <span className="meta">por {g.grantedBy}</span>}
               </span>
-              <span className="k-input grant-level">
+              <span className="input">
                 <select value={g.level} onChange={(e) => put(g.person, e.target.value as Level)} aria-label={`Nível de ${name(g.person)}`}>
                   {levels.map((l) => (
                     <option key={l.value} value={l.value}>
@@ -67,7 +66,7 @@ export function Access({ node, onClose }: { node: LibraryNode; onClose(): void }
                   ))}
                 </select>
               </span>
-              <button className="k-pill k-pill-plain k-pill-small" onClick={() => put(g.person, null)} disabled={g.person === app.person.id && g.level === "manage"} title={g.person === app.person.id ? "Você não pode remover o próprio acesso de gestão" : undefined}>
+              <button className="btn btn-sm" onClick={() => put(g.person, null)} disabled={g.person === app.person.id && g.level === "manage"} title={g.person === app.person.id ? "Seu próprio acesso" : undefined}>
                 Remover
               </button>
             </li>
@@ -77,12 +76,12 @@ export function Access({ node, onClose }: { node: LibraryNode; onClose(): void }
               <span className="avatar">{initials(name(g.person))}</span>
               <span className="grant-who">
                 <span>{name(g.person)}</span>
-                <span className="meta">herdado de {g.nodePath || "Acervo"}</span>
+                <span className="meta">via {g.nodePath}</span>
               </span>
               <span className="grant-fixed">{levelLabel(g.level)}</span>
             </li>
           ))}
-          {grants.length === 0 && <li className="meta">Ninguém tem acesso concedido aqui ainda.</li>}
+          {grants.length === 0 && <li className="empty">Ninguém ainda</li>}
         </ul>
       )}
       {grants && candidates.length > 0 && (
@@ -95,7 +94,7 @@ export function Access({ node, onClose }: { node: LibraryNode; onClose(): void }
             setAdding({ person: "", level: adding.level });
           }}
         >
-          <span className="k-input grow">
+          <span className="input grow">
             <select value={adding.person} onChange={(e) => setAdding({ ...adding, person: e.target.value })} aria-label="Pessoa">
               <option value="">Adicionar pessoa…</option>
               {candidates.map((p) => (
@@ -105,7 +104,7 @@ export function Access({ node, onClose }: { node: LibraryNode; onClose(): void }
               ))}
             </select>
           </span>
-          <span className="k-input">
+          <span className="input">
             <select value={adding.level} onChange={(e) => setAdding({ ...adding, level: e.target.value as Level })} aria-label="Nível">
               {levels.map((l) => (
                 <option key={l.value} value={l.value}>
@@ -114,12 +113,12 @@ export function Access({ node, onClose }: { node: LibraryNode; onClose(): void }
               ))}
             </select>
           </span>
-          <button className="k-pill k-pill-ink" disabled={!adding.person}>
+          <button className="btn btn-primary" disabled={!adding.person}>
             Adicionar
           </button>
         </form>
       )}
-      {error && <p className="k-error">{error}</p>}
+      {error && <p className="error">{error}</p>}
     </Dialog>
   );
 }

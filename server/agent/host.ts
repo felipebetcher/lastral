@@ -36,6 +36,7 @@ export function hostFor(c: ToolContext, tasks: TaskApi | null): HostFn {
   return async (method, args) => {
     const m = methods[method];
     if (!m) throw new Error(`${method} is not available here.`);
+    if (!c.tools.includes(method)) c.tools.push(method);
     try {
       return await m(args);
     } catch (e) {

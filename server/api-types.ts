@@ -54,12 +54,15 @@ export type Message = {
   mentions: { file: number; version: number }[];
 };
 
-export type Step = { id: number; turn: number; task: string | null; seq: number; title: string; code: string; output: string; error: boolean; at: string };
+/** A call of the agent as a person sees it: its title, the tools it used and the documents it read (never its code). */
+export type Step = { id: number; turn: number; task: string | null; seq: number; title: string; tools: string[]; docs: number[]; error: boolean; at: string };
 
 export type WorkFile = {
   id: number;
   /** Relative to work/. */
   path: string;
+  /** Its newest version's first H1, if it has one. */
+  title: string | null;
   rev: number;
   updatedAt: string;
   author: string;

@@ -54,11 +54,11 @@ export async function addMessage(
   return (await messages(db, m.matter, id))[0]!;
 }
 
-type StepRow = { id: number; turn: number; taskN: number | null; seq: number; title: string; code: string; output: string; error: boolean; at: Date };
+type StepRow = { id: number; turn: number; taskN: number | null; seq: number; title: string; tools: string[]; docs: number[]; error: boolean; at: Date };
 
 export async function steps(db: Sql, matter: number, only?: number): Promise<Step[]> {
   const rows = await db<StepRow[]>`
-    select s.id, s.turn, k.n as "taskN", s.seq, s.title, s.code, s.output, s.error, s.at
+    select s.id, s.turn, k.n as "taskN", s.seq, s.title, s.tools, s.docs, s.error, s.at
     from step s join turn t on t.id = s.turn left join task k on k.id = t.task
     where t.matter = ${matter} ${only === undefined ? db`` : db`and s.id = ${only}`} order by s.at, s.id`;
   return rows.map(({ taskN, at, ...r }) => ({ ...r, task: taskN === null ? null : `T${taskN}`, at: at.toISOString() }));
@@ -76,25 +76,27 @@ export async function tasks(db: Sql, matter: number, only?: number): Promise<Tas
 
 /** Evidence ids a matter refers to: cited in it, or mentioned in its messages or work files. */
 export async function matterEvidenceIds(db: Sql, matter: number): Promise<number[]> {
-  const rows = await db<{ text: string }[]>`
-    select text from message where matter = ${matter}
-    union all
-    select v.content from work_file f join lateral (select content from work_version where file = f.id order by n desc limit 1) v on true where f.matter = ${matter}`;
-  const ids = new Set<number>();
-  for (const r of rows) for (const m of r.text.matchAll(/\[\[E(\d+)(?:\|[^\]]*)?\]\]/g)) ids.add(Number(m[1]));
-  for (const r of await db<{ id: number }[]>`select id from evidence where matter = ${matter}`) ids.add(r.id);
+  const [texts, cited] = await Promise.all([
+    db<{ text: string }[]>`
+      select text from message where matter = ${matter}
+      union all
+      select v.content from work_file f join lateral (select content from work_version where file = f.id order by n desc limit 1) v on true where f.matter = ${matter}`,
+    db<{ id: number }[]>`select id from evidence where matter = ${matter}`,
+  ]);
+  const ids = new Set(cited.map((r) => r.id));
+  for (const r of texts) for (const m of r.text.matchAll(/\[\[E(\d+)(?:\|[^\]]*)?\]\]/g)) ids.add(Number(m[1]));
   return [...ids].sort((a, b) => a - b);
 }
 
+// The parts are independent, so they are asked at once: the database is a round trip away.
 export async function matterState(db: Sql, org: string, person: number, m: MatterRow): Promise<MatterState> {
-  const [last] = await db<{ seq: number | null }[]>`select max(seq) as seq from matter_event where matter = ${m.id}`;
-  return {
-    matter: matterItem(org, m),
-    messages: await messages(db, m.id),
-    steps: await steps(db, m.id),
-    files: await workFiles(db, m.id, person),
-    tasks: await tasks(db, m.id),
-    evidence: await evidenceOf(db, org, person, await matterEvidenceIds(db, m.id)),
-    lastEvent: last?.seq ?? 0,
-  };
+  const [[last], msgs, stepList, files, taskList, evidence] = await Promise.all([
+    db<{ seq: number | null }[]>`select max(seq) as seq from matter_event where matter = ${m.id}`,
+    messages(db, m.id),
+    steps(db, m.id),
+    workFiles(db, m.id, person),
+    tasks(db, m.id),
+    matterEvidenceIds(db, m.id).then((ids) => evidenceOf(db, org, person, ids)),
+  ]);
+  return { matter: matterItem(org, m), messages: msgs, steps: stepList, files, tasks: taskList, evidence, lastEvent: last?.seq ?? 0 };
 }

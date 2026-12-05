@@ -1,94 +1,81 @@
-// The viewer: a document as its original shows it, opened at the evidence when there is one. Pages
-// with the quote's boxes drawn over them, a DOCX with the quote marked, a sheet with its row marked,
-// an email's headers and body, a note rendered.
+// The original of a document, in a pane: pages with the quote's boxes drawn over them, a DOCX with
+// the quote marked, a sheet with its row marked, an email's headers and body, a note rendered. Opened
+// at an evidence, its quote stays above the original, which scrolls to it.
 import { renderAsync } from "docx-preview";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, fileUrl, message, type Evidence, type View } from "./api.ts";
-import { useApp, type ViewerTarget } from "./context.tsx";
-import { norm } from "./format.ts";
-import { Icon } from "./icons.tsx";
+import { useApp, type PaneTarget } from "./context.tsx";
+import { ago, norm, readable } from "./format.ts";
+import { Icon, iconOf } from "./icons.tsx";
 import { loadEvidence, Markdown, pagesLabel, whereOf } from "./Markdown.tsx";
-import { useEscape } from "./ui.tsx";
+import { PaneHead } from "./ui.tsx";
 
-type Loaded = { view: View | null; evidence: Evidence | null; title: string; path: string; quote: string | null };
+type Loaded = { view: View | null; evidence: Evidence | null; title: string; where: string; quote: string | null };
 
-export function Viewer({ target, onClose, onOpen }: { target: ViewerTarget; onClose(): void; onOpen(t: ViewerTarget): void }) {
+export function OriginalPane({ target, onClose, onBack, onOpen }: { target: { kind: "node"; id: number } | { kind: "evidence"; id: string }; onClose(): void; onBack?: () => void; onOpen(t: PaneTarget): void }) {
   const app = useApp();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEscape(onClose);
 
   useEffect(() => {
     setLoaded(null);
     setError(null);
     if (target.kind === "evidence") {
       loadEvidence(target.id).then(
-        (ev) => setLoaded({ view: ev.view, evidence: ev, title: whereOf(ev, app.nodes).doc, path: ev.path, quote: ev.quote }),
+        (ev) => {
+          const { doc, section } = whereOf(ev, app.nodes);
+          setLoaded({ view: ev.view, evidence: ev, title: doc, where: section, quote: ev.quote });
+        },
         (err) => setError(message(err)),
       );
     } else {
       const node = app.nodes?.find((n) => n.id === target.id);
       api<View>(`/library/nodes/${target.id}/view`).then(
-        (view) => setLoaded({ view, evidence: null, title: node?.name ?? "Documento", path: node?.path ?? "", quote: target.quote ?? null }),
+        (view) => {
+          const v = node?.version;
+          const where = [node?.path.split("/").slice(0, -1).join(" / "), v && `v${v.n}`, v && ago(v.createdAt), v?.createdBy].filter(Boolean).join(" · ");
+          setLoaded({ view, evidence: null, title: node?.name ?? "Documento", where, quote: null });
+        },
         (err) => setError(message(err)),
       );
     }
-    // Not on `app.nodes`: the library polls, and the viewer keeps what it opened.
-  }, [target]);
+    // Not on `app.nodes`: the library polls, and the pane keeps what it opened.
+  }, [target.kind, target.id]);
 
   const ev = loaded?.evidence ?? null;
   const denied = ev !== null && !ev.readable;
-  const docId = ev?.doc ?? (target.kind === "node" ? target.id : null);
-  const folder = loaded?.path ? loaded.path.split("/").slice(0, -1).join(" / ") : "";
+  const title = denied ? "Fonte fora do seu acesso" : (loaded?.title ?? (error ? "Não foi possível abrir" : "Abrindo…"));
 
   return (
-    <div className="scrim scrim-sheet" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <aside className="sheet" role="dialog" aria-modal="true" aria-label={loaded?.title ?? "Documento"}>
-        <header className="sheet-head">
-          <div className="sheet-title">
-            <h2>{denied ? "Fonte fora do seu acesso" : (loaded?.title ?? (error ? "Não foi possível abrir" : "Abrindo…"))}</h2>
-            {!denied && ev && <span className="meta">{whereOf(ev, app.nodes).section || folder}</span>}
-            {!denied && !ev && folder && <span className="meta">{folder}</span>}
-          </div>
-          {ev && !denied && docId !== null && (
-            <button className="k-pill k-pill-plain k-pill-small" onClick={() => onOpen({ kind: "node", id: docId })} title="Abrir o documento sem destaque">
-              Documento inteiro
-            </button>
-          )}
-          <button className="k-pill k-pill-plain k-pill-round" onClick={onClose} aria-label="Fechar">
-            <Icon name="close" />
-          </button>
-        </header>
-        {ev && !denied && (
-          <div className="sheet-quote">
-            <span className="chip chip-evidence static">{ev.id}</span>
-            <span className="sheet-quote-text">
-              <q className="marked">{ev.quote}</q>
-            </span>
-            <span className="meta sheet-quote-meta">
-              {ev.pages.length > 0 && pagesLabel(ev.pages)}
-              {!ev.exact && <span className="approx">trecho aproximado</span>}
-            </span>
-          </div>
+    <>
+      <PaneHead icon={denied ? "lock" : iconOf({ kind: "document", name: loaded?.title ?? "" })} title={title} onClose={onClose} onBack={onBack}>
+        {loaded?.view && !denied && (
+          <a className="btn btn-icon" href={fileUrl(loaded.view.file)} download={loaded.title} aria-label="Baixar o original" title="Baixar o original">
+            <Icon name="download" size={16} />
+          </a>
         )}
-        <div className="sheet-body">
-          {error && <p className="k-error">{error}</p>}
-          {denied && (
-            <div className="denied-block">
-              <Icon name="lock" size={24} />
-              <p>Esta citação vem de um documento que você não pode ler. Peça acesso a quem gerencia a pasta.</p>
-            </div>
-          )}
-          {!loaded && !error && <p className="k-loading">Carregando…</p>}
-          {loaded && !denied && !loaded.view && <p className="meta">Este documento ainda não tem visualização.</p>}
-          {loaded?.view && !denied && <Body view={loaded.view} evidence={ev} quote={loaded.quote} onOpen={onOpen} />}
+      </PaneHead>
+      {loaded?.where && !denied && <div className="doc-meta">{loaded.where}</div>}
+      {ev && !denied && (
+        <div className="quote-bar">
+          <q className="marked">{readable(ev.quote)}</q>
+          <span className="meta">
+            {[ev.pages.length > 0 && pagesLabel(ev.pages), !ev.exact && "trecho aproximado"].filter(Boolean).join(" · ")}
+          </span>
         </div>
-      </aside>
-    </div>
+      )}
+      <div className="pane-body">
+        {error && <p className="error pane-pad">{error}</p>}
+        {denied && <p className="empty pane-pad">Peça acesso a quem gerencia a pasta.</p>}
+        {!loaded && !error && <p className="loading pane-pad">Carregando…</p>}
+        {loaded && !denied && !loaded.view && <p className="empty pane-pad">Sem visualização.</p>}
+        {loaded?.view && !denied && <Body view={loaded.view} evidence={ev} quote={loaded.quote} onOpen={onOpen} />}
+      </div>
+    </>
   );
 }
 
-function Body({ view, evidence, quote, onOpen }: { view: View; evidence: Evidence | null; quote: string | null; onOpen(t: ViewerTarget): void }) {
+function Body({ view, evidence, quote, onOpen }: { view: View; evidence: Evidence | null; quote: string | null; onOpen(t: PaneTarget): void }) {
   switch (view.kind) {
     case "pages":
       return <Pages view={view} evidence={evidence} />;
@@ -100,7 +87,7 @@ function Body({ view, evidence, quote, onOpen }: { view: View; evidence: Evidenc
       return <Email view={view} quote={quote} onOpen={onOpen} />;
     case "markdown":
       return (
-        <Marked quote={quote} className="sheet-note">
+        <Marked quote={quote} className="pane-pad">
           <Markdown text={view.text} />
         </Marked>
       );
@@ -123,8 +110,8 @@ function Pages({ view, evidence }: { view: Extract<View, { kind: "pages" }>; evi
       {view.pages.map((p) => {
         const boxes = evidence?.boxes.filter((b) => b.page === p.n) ?? [];
         return (
-          <figure key={p.n} className="page" ref={p.n === focus ? target : undefined}>
-            <div className="page-frame">
+          <figure key={p.n} className="pdf-page" ref={p.n === focus ? target : undefined}>
+            <div className="pdf-frame">
               <img
                 src={fileUrl(p.image)}
                 alt={`Página ${p.n}`}
@@ -139,7 +126,7 @@ function Pages({ view, evidence }: { view: Extract<View, { kind: "pages" }>; evi
                 <span key={i} className="ev-box" style={{ left: `${b.box[0] * 100}%`, top: `${b.box[1] * 100}%`, width: `${b.box[2] * 100}%`, height: `${b.box[3] * 100}%` }} />
               ))}
             </div>
-            <figcaption className="meta">Página {p.n}</figcaption>
+            <figcaption>{p.n}</figcaption>
           </figure>
         );
       })}
@@ -170,9 +157,9 @@ function Docx({ file, quote }: { file: string; quote: string | null }) {
   }, [file, quote]);
   return (
     <div className="docx-view">
-      {state === "loading" && <p className="k-loading">Renderizando o documento…</p>}
-      {state === "missing" && <p className="meta approx-line">O trecho não foi localizado no layout do documento; veja a citação acima.</p>}
-      {state !== "loading" && state !== "ready" && state !== "missing" && <p className="k-error">{state}</p>}
+      {state === "loading" && <p className="loading">Carregando…</p>}
+      {state === "missing" && <p className="meta">Trecho não localizado no layout; veja a citação acima.</p>}
+      {state !== "loading" && state !== "ready" && state !== "missing" && <p className="error">{state}</p>}
       <div ref={body} />
     </div>
   );
@@ -187,14 +174,14 @@ function Sheet({ view, quote }: { view: Extract<View, { kind: "sheet" }>; quote:
   useEffect(() => {
     marked.current?.scrollIntoView({ block: "center" });
   }, [tab]);
-  if (!sheet) return <p className="meta">Planilha vazia.</p>;
+  if (!sheet) return <p className="empty pane-pad">Planilha vazia.</p>;
   const [head, ...rows] = sheet.rows;
   return (
     <div className="sheet-view">
       {view.sheets.length > 1 && (
         <div className="tabs" role="tablist">
           {view.sheets.map((s, i) => (
-            <button key={s.name} role="tab" className="k-pill k-pill-small" aria-selected={i === tab} onClick={() => setTab(i)}>
+            <button key={s.name} role="tab" className="btn btn-sm" aria-selected={i === tab} onClick={() => setTab(i)}>
               {s.name}
             </button>
           ))}
@@ -242,24 +229,24 @@ function rowMatches(row: string[], quote: string): boolean {
   return named.length > 1 && named.every((c) => cells.includes(c));
 }
 
-function Email({ view, quote, onOpen }: { view: Extract<View, { kind: "email" }>; quote: string | null; onOpen(t: ViewerTarget): void }) {
+function Email({ view, quote, onOpen }: { view: Extract<View, { kind: "email" }>; quote: string | null; onOpen(t: PaneTarget): void }) {
   return (
     <div className="email-view">
-      <dl className="k-facts email-head">
+      <dl className="email-head">
         {view.headers.map((h, i) => (
-          <div key={i} className="k-fact">
+          <Fragment key={i}>
             <dt>{h.name}</dt>
             <dd>{h.value}</dd>
-          </div>
+          </Fragment>
         ))}
       </dl>
       <Marked quote={quote} className="email-body">
         <div>{view.body}</div>
       </Marked>
       {view.attachments.length > 0 && (
-        <div className="email-attachments">
+        <div className="attachments">
           {view.attachments.map((a) => (
-            <button key={a.id} className="k-pill k-pill-fill k-pill-small" onClick={() => onOpen({ kind: "node", id: a.id })}>
+            <button key={a.id} className="doc-chip" onClick={() => onOpen({ kind: "node", id: a.id })}>
               <Icon name="clip" size={14} />
               {a.name}
             </button>

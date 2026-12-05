@@ -9,43 +9,37 @@ import { get, keys } from "../s3.ts";
 import { atLeast, levelOn, visibleNodes, type Visible } from "./access.ts";
 import { addDocument, archiveNode, createFolder, LibraryError, moveNode } from "./ops.ts";
 
-type VersionRow = {
-  node: number;
+type Row = {
   id: number;
+  createdAt: Date;
+  version: number | null;
   n: number;
   hash: string;
   ext: string;
   mime: string;
   size: number;
-  createdAt: Date;
+  versionAt: Date;
   createdBy: string | null;
+  state: IngestStatus["state"] | null;
+  step: string;
+  detail: string | null;
+  error: string | null;
 };
-type JobRow = { version: number; state: IngestStatus["state"]; step: string; detail: string | null; error: string | null };
 
 /** The library nodes as the API returns them, for nodes the person can read. */
 async function describe(db: Sql, nodes: Visible[]): Promise<LibraryNode[]> {
-  const ids = nodes.filter((n) => n.kind === "document").map((n) => n.id);
-  const versions = ids.length
-    ? await db<VersionRow[]>`
-        select v.node, v.id, v.n, v.hash, v.ext, v.mime, v.size, v.created_at as "createdAt", p.name as "createdBy"
-        from node n join doc_version v on v.id = n.current_version left join person p on p.id = v.created_by
-        where n.id in ${db(ids)}`
-    : [];
-  const jobs = versions.length
-    ? await db<JobRow[]>`
-        select distinct on (version) version, state, step, detail, error from ingest_job
-        where version in ${db(versions.map((v) => v.id))} order by version, id desc`
-    : [];
-  const versionOf = new Map(versions.map((v) => [v.node, v]));
-  const jobOf = new Map(jobs.map((j) => [j.version, j]));
-  const created = new Map(
-    (
-      await db<{ id: number; createdAt: Date }[]>`select id, created_at as "createdAt" from node where id in ${db(nodes.map((n) => n.id).concat(0))}`
-    ).map((r) => [r.id, r.createdAt]),
-  );
+  if (!nodes.length) return [];
+  const rows = await db<Row[]>`
+    select n.id, n.created_at as "createdAt", v.id as version, v.n, v.hash, v.ext, v.mime, v.size, v.created_at as "versionAt",
+      p.name as "createdBy", j.state, j.step, j.detail, j.error
+    from node n
+    left join doc_version v on v.id = n.current_version
+    left join person p on p.id = v.created_by
+    left join lateral (select state, step, detail, error from ingest_job where version = v.id order by id desc limit 1) j on true
+    where n.id in ${db(nodes.map((n) => n.id))}`;
+  const rowOf = new Map(rows.map((r) => [r.id, r]));
   return nodes.map((n) => {
-    const v = versionOf.get(n.id);
-    const job = v && jobOf.get(v.id);
+    const r = rowOf.get(n.id);
     return {
       id: n.id,
       parent: n.parent,
@@ -53,11 +47,12 @@ async function describe(db: Sql, nodes: Visible[]): Promise<LibraryNode[]> {
       kind: n.kind,
       path: n.path,
       level: n.level,
-      version: v
-        ? { n: v.n, hash: v.hash, ext: v.ext, mime: v.mime, size: v.size, createdAt: v.createdAt.toISOString(), createdBy: v.createdBy }
-        : null,
-      ingest: job ? { state: job.state, step: job.step, detail: job.detail, error: job.error } : null,
-      createdAt: (created.get(n.id) ?? new Date()).toISOString(),
+      version:
+        r?.version != null && n.kind === "document"
+          ? { n: r.n, hash: r.hash, ext: r.ext, mime: r.mime, size: r.size, createdAt: r.versionAt.toISOString(), createdBy: r.createdBy }
+          : null,
+      ingest: r?.state ? { state: r.state, step: r.step, detail: r.detail, error: r.error } : null,
+      createdAt: (r?.createdAt ?? new Date()).toISOString(),
     };
   });
 }

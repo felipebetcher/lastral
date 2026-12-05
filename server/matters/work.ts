@@ -71,6 +71,7 @@ type FileRow = {
   taskN: number | null;
   fileTaskN: number | null;
   isResult: boolean;
+  title: string | null;
   scopes: string[];
   seenSeq: number;
 };
@@ -80,6 +81,7 @@ export async function workFiles(db: Sql, matter: number, viewer: number, only?: 
   const rows = await db<FileRow[]>`
     select f.id, f.path, v.n as rev, v.created_at as "updatedAt", v.author_kind as "authorKind", p.name as "personName",
       t.n as "taskN", ft.n as "fileTaskN", v.scopes, v.seen_seq as "seenSeq",
+      trim(substring(v.content from '(?n)^#[ \t]+(.+)$')) as title,
       exists (select 1 from mention m where m.file = f.id) as "isResult"
     from work_file f
     join lateral (select * from work_version where file = f.id order by n desc limit 1) v on true
@@ -92,6 +94,7 @@ export async function workFiles(db: Sql, matter: number, viewer: number, only?: 
   return rows.map((r) => ({
     id: r.id,
     path: r.path,
+    title: r.title || null,
     rev: r.rev,
     updatedAt: r.updatedAt.toISOString(),
     author: authorName(r.authorKind, r.personName, r.taskN),
@@ -126,11 +129,14 @@ async function staleness(db: Sql, viewer: number, rows: FileRow[]): Promise<Map<
   const scoped = rows.filter((r) => r.scopes.length);
   if (!scoped.length) return out;
   const since = Math.min(...scoped.map((r) => r.seenSeq));
-  const changes = await db<Change[]>`
-    select c.seq, c.node, n.parent, c.kind, c.path, c.old_path as "oldPath"
-    from library_change c join node n on n.id = c.node where c.seq > ${since} order by c.seq`;
+  const [changes, nodes] = await Promise.all([
+    db<Change[]>`
+      select c.seq, c.node, n.parent, c.kind, c.path, c.old_path as "oldPath"
+      from library_change c join node n on n.id = c.node where c.seq > ${since} order by c.seq`,
+    visibleNodes(db, viewer),
+  ]);
   if (!changes.length) return out;
-  const visible = new Set((await visibleNodes(db, viewer)).map((n) => n.id));
+  const visible = new Set(nodes.map((n) => n.id));
   const seen = changes.filter((c) => visible.has(c.node) || (c.parent !== null && visible.has(c.parent)));
   for (const r of scoped) {
     const hit = seen.findLast((c) => c.seq > r.seenSeq && r.scopes.some((s) => under(c.path, s) || (c.oldPath !== null && under(c.oldPath, s))));
@@ -148,7 +154,7 @@ export function under(path: string, scope: string): boolean {
 export function reasonOf(c: { kind: string; path: string; oldPath: string | null }): string {
   const name = c.path.split("/").at(-1)!;
   const folder = c.path.split("/").slice(0, -1).join("/");
-  const where = folder ? ` em ${folder.split("/").at(-1)}` : " no acervo";
+  const where = folder ? ` em ${folder.split("/").at(-1)}` : " na base de conhecimento";
   switch (c.kind) {
     case "added":
       return `entrou ${name}${where}`;
@@ -157,7 +163,7 @@ export function reasonOf(c: { kind: string; path: string; oldPath: string | null
     case "renamed":
       return `${c.oldPath?.split("/").at(-1) ?? name} foi renomeado para ${name}`;
     case "moved":
-      return `${name} foi movido para ${folder || "a raiz do acervo"}`;
+      return `${name} foi movido para ${folder || "a raiz da base de conhecimento"}`;
     case "archived":
       return `${name} foi arquivado`;
     default:

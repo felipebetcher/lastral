@@ -30,10 +30,11 @@ export type Visible = {
  * The library of a hackathon org is small, so this reads the whole tree once per call.
  */
 export async function visibleNodes(db: Sql, person: number): Promise<Visible[]> {
-  const nodes = await db<{ id: number; parent: number | null; name: string; kind: "folder" | "document"; path: string }[]>`
-    select id, parent, name, kind, path from node where archived_at is null order by path`;
-  const grants = await db<{ node: number; level: Level }[]>`select node, level from access where person = ${person}`;
-  const granted = new Map(grants.map((g) => [g.node, g.level]));
+  const nodes = await db<{ id: number; parent: number | null; name: string; kind: "folder" | "document"; path: string; granted: Level | null }[]>`
+    select n.id, n.parent, n.name, n.kind, n.path, a.level as granted
+    from node n left join access a on a.node = n.id and a.person = ${person}
+    where n.archived_at is null order by n.path`;
+  const granted = new Map(nodes.filter((n) => n.granted).map((n) => [n.id, n.granted!]));
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const memo = new Map<number, Level | undefined>();
   const levelOf = (id: number): Level | undefined => {
@@ -44,7 +45,7 @@ export async function visibleNodes(db: Sql, person: number): Promise<Visible[]> 
     return level;
   };
   const out: Visible[] = [];
-  for (const n of nodes) {
+  for (const { granted: _, ...n } of nodes) {
     const level = levelOf(n.id);
     if (level) out.push({ ...n, level });
   }

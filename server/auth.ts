@@ -16,18 +16,48 @@ export async function personOf(org: string, id: number): Promise<Person | null> 
   return row ?? null;
 }
 
-export const requireSession = createMiddleware<AppEnv>(async (c, next) => {
-  const token = getCookie(c, COOKIE);
-  if (!token) return c.json({ error: "Entre para continuar." }, 401);
+// Every request checks its session; the database is a round trip away, so a checked session is
+// kept here for a short while. Logging out, or an admin changing the person, drops it at once.
+const SESSION_TTL_MS = 60_000;
+const sessions = new Map<string, { org: string; person: Person; until: number }>();
+
+async function sessionOf(token: string): Promise<{ org: string; person: Person } | null> {
+  const cached = sessions.get(token);
+  if (cached && cached.until > Date.now()) return cached;
+  sessions.delete(token);
   const [session] = await sql()<{ org: string; person: number }[]>`
     select org, person from public.session where token = ${token} and expires_at > now()`;
   const person = session && (await personOf(session.org, session.person));
-  if (!session || !person) return c.json({ error: "Sessão expirada. Entre de novo." }, 401);
+  if (!session || !person) return null;
+  sessions.set(token, { org: session.org, person, until: Date.now() + SESSION_TTL_MS });
+  return { org: session.org, person };
+}
+
+/** Drops the kept sessions of a person whose name or role changed. */
+export function forgetSessions(org: string, person: number) {
+  for (const [token, s] of sessions) if (s.org === org && s.person.id === person) sessions.delete(token);
+}
+
+export const requireSession = createMiddleware<AppEnv>(async (c, next) => {
+  const token = getCookie(c, COOKIE);
+  if (!token) return c.json({ error: "Entre para continuar." }, 401);
+  const session = await sessionOf(token);
+  if (!session) return c.json({ error: "Sessão expirada. Entre de novo." }, 401);
   c.set("org", session.org);
-  c.set("person", person);
+  c.set("person", session.person);
   c.set("db", dbOf(session.org));
   await next();
 });
+
+const orgs = new Map<string, { slug: string; name: string }>();
+
+async function orgOf(slug: string): Promise<{ slug: string; name: string } | undefined> {
+  const had = orgs.get(slug);
+  if (had) return had;
+  const [org] = await sql()<{ slug: string; name: string }[]>`select slug, name from public.org where slug = ${slug}`;
+  if (org) orgs.set(slug, org);
+  return org;
+}
 
 export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
   if (!c.get("person").isAdmin) return c.json({ error: "Só administradores." }, 403);
@@ -46,19 +76,19 @@ export const auth = new Hono<AppEnv>()
     await sql()`insert into public.session (token, org, person, expires_at)
       values (${token}, ${login.org}, ${login.person}, now() + ${`${DAYS} days`}::interval)`;
     setCookie(c, COOKIE, token, { httpOnly: true, sameSite: "Lax", secure: env.production, path: "/", maxAge: DAYS * 86400 });
-    const [org] = await sql()<{ slug: string; name: string }[]>`select slug, name from public.org where slug = ${login.org}`;
-    return c.json({ person: await personOf(login.org, login.person), org });
+    const [person, org] = await Promise.all([personOf(login.org, login.person), orgOf(login.org)]);
+    return c.json({ person, org });
   })
   .post("/logout", async (c) => {
     const token = getCookie(c, COOKIE);
-    if (token) await sql()`delete from public.session where token = ${token}`;
+    if (token) {
+      sessions.delete(token);
+      await sql()`delete from public.session where token = ${token}`;
+    }
     deleteCookie(c, COOKIE, { path: "/" });
     return c.json({ ok: true });
   })
-  .get("/me", requireSession, async (c) => {
-    const [org] = await sql()<{ slug: string; name: string }[]>`select slug, name from public.org where slug = ${c.get("org")}`;
-    return c.json({ person: c.get("person"), org });
-  });
+  .get("/me", requireSession, async (c) => c.json({ person: c.get("person"), org: await orgOf(c.get("org")) }));
 
 /** Creates a person and their login (used by the seed and by admins). */
 export async function createPerson(org: string, p: { name: string; email: string; password: string; isAdmin?: boolean }): Promise<Person> {

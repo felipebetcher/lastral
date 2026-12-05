@@ -1,13 +1,16 @@
-// Assunto, the research mode (docs/design.md, section 10): the conversation in the centre, followed
-// live from the matter's events, and its work on the right (`Panel`).
+// A matter (docs/design.md, section 10): the conversation in a reading column, followed live from the
+// matter's events, with what the agent did told in words (one line while it works, its steps on
+// demand, never its code), and a pane beside it for a result, the workspace, or a cited original.
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { api, message, type MatterEvent, type MatterItem, type MatterState, type Message, type Step, type Task, type WorkFile } from "./api.ts";
-import { MatterContext, useApp, type MatterLinks } from "./context.tsx";
-import { ago, plural, workTitle } from "./format.ts";
-import { Icon } from "./icons.tsx";
+import { MatterContext, PaneContext, useApp, usePane, type MatterLinks, type Pane, type PaneTarget } from "./context.tsx";
+import { ago, fileTitle, plural } from "./format.ts";
+import { Icon, iconOf, type IconName } from "./icons.tsx";
 import { Markdown } from "./Markdown.tsx";
-import { Panel, type PanelState } from "./Panel.tsx";
 import { go, href } from "./router.ts";
+import { Split } from "./ui.tsx";
+import { OriginalPane } from "./Viewer.tsx";
+import { FilesPane, ResultPane } from "./Work.tsx";
 
 type Live = {
   state: MatterState;
@@ -64,11 +67,29 @@ function reduce(live: Live | null, action: Action): Live | null {
 
 const KINDS = ["message", "step", "turn", "file", "task", "evidence", "delta"] as const;
 
+/**
+ * What the pane shows, as a stack: a result or the workspace starts it; an original opened from
+ * there goes on top of it (with a way back), and opened from the conversation replaces what was on top.
+ */
+function usePaneStack() {
+  const [stack, setStack] = useState<PaneTarget[]>([]);
+  const open = (t: PaneTarget) =>
+    setStack((s) => {
+      if (t.kind === "result" || t.kind === "files") return [t];
+      const top = s.at(-1);
+      if (top && (top.kind === "result" || top.kind === "files")) return [...s, t];
+      return [...s.slice(0, -1), t];
+    });
+  return { stack, open, back: () => setStack((s) => s.slice(0, -1)), close: () => setStack([]) };
+}
+
 export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void }) {
   const app = useApp();
   const [live, dispatch] = useReducer(reduce, null);
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState<PanelState>({ tab: "results", file: null, version: null });
+  const pane = usePaneStack();
+  const paneEmpty = useRef(true);
+  paneEmpty.current = pane.stack.length === 0;
 
   useEffect(() => {
     let source: EventSource | null = null;
@@ -77,9 +98,7 @@ export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void 
       (state) => {
         if (closed) return;
         dispatch({ kind: "load", state });
-        // The newest result opens beside the conversation: it is what the matter produced.
-        const newest = state.files.filter((f) => f.isResult).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-        if (newest) setPanel({ tab: "results", file: newest.id, version: null });
+        const loadedAt = state.lastEvent;
         // EventSource reconnects by itself and sends Last-Event-ID, so the stream resumes.
         source = new EventSource(`/api/matters/${id}/events`);
         const onEvent = (e: MessageEvent) => {
@@ -89,8 +108,12 @@ export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void 
           } catch {
             return;
           }
-          dispatch({ kind: "event", event, seq: e.lastEventId ? Number(e.lastEventId) : null });
+          const seq = e.lastEventId ? Number(e.lastEventId) : null;
+          dispatch({ kind: "event", event, seq });
           if (event.kind === "turn") onChanged();
+          // A result the agent just delivered (not one the stream replays) opens beside the conversation, unless something is open there.
+          const first = event.kind === "message" && event.message.role === "agent" && seq !== null && seq > loadedAt ? event.message.mentions[0] : undefined;
+          if (first && paneEmpty.current) pane.open({ kind: "result", file: first.file, version: first.version });
         };
         for (const k of KINDS) source.addEventListener(k, onEvent);
       },
@@ -118,34 +141,59 @@ export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void 
   const links: MatterLinks = useMemo(
     () => ({
       evidence: (eid: string) => state?.evidence.find((e) => e.id === eid),
+      title: (path: string) => {
+        const file = state?.files.find((f) => f.path === path);
+        return file ? fileTitle(file) : null;
+      },
       openWork: (path: string) => {
         const file = state?.files.find((f) => f.path === path || f.path === path.replace(/^\//, ""));
-        if (file) setPanel({ tab: "results", file: file.id, version: null });
-        else app.notify("Arquivo de trabalho não encontrado.");
+        if (file) pane.open({ kind: "result", file: file.id, version: null });
+        else app.notify("Arquivo não encontrado.");
       },
     }),
     [state?.evidence, state?.files, app],
   );
+  const top = pane.stack.at(-1) ?? null;
+  const paneValue: Pane = { open: pane.open, current: top };
 
   if (error)
     return (
-      <p className="empty-screen">
-        {error} <a href={href({ screen: "new-matter" })}>Começar um assunto</a>
+      <p className="empty page-inner">
+        {error} <a href={href({ screen: "new-matter" })}>Novo assunto</a>
       </p>
     );
-  if (!live || !state) return <p className="empty-screen k-loading">Carregando o assunto…</p>;
+  if (!live || !state) return <p className="loading page-inner">Carregando…</p>;
+
+  const back = pane.stack.length > 1 ? pane.back : undefined;
+  let shown = null;
+  if (top?.kind === "result") {
+    const file = state.files.find((f) => f.id === top.file);
+    if (file) shown = <ResultPane key={`${file.id}`} matterId={id} file={file} version={top.version} onClose={pane.close} onSend={send} />;
+  } else if (top?.kind === "files") shown = <FilesPane files={state.files} onClose={pane.close} onOpen={(file) => pane.open({ kind: "result", file, version: null })} />;
+  else if (top) shown = <OriginalPane key={`${top.kind}${top.id}`} target={top} onClose={pane.close} onBack={back} onOpen={pane.open} />;
 
   return (
     <MatterContext.Provider value={links}>
-      <div className="matter">
-        <Conversation live={live} onSend={send} onOpenFile={(file, version) => setPanel({ tab: "results", file, version })} />
-        <Panel matterId={id} state={state} panel={panel} onPanel={setPanel} onSend={send} />
-      </div>
+      <PaneContext.Provider value={paneValue}>
+        <header className="topbar">
+          <div className="topbar-title">
+            <span>{state.matter.title || "Novo assunto"}</span>
+          </div>
+          {state.files.length > 0 && (
+            <button className="btn btn-muted" aria-pressed={top?.kind === "files"} onClick={() => (top?.kind === "files" ? pane.close() : pane.open({ kind: "files" }))}>
+              <Icon name="folder" size={16} />
+              Arquivos
+            </button>
+          )}
+        </header>
+        <Split remember="matter" main={<Conversation live={live} onSend={send} current={top} />} pane={shown} />
+      </PaneContext.Provider>
     </MatterContext.Provider>
   );
 }
 
-function Conversation({ live, onSend, onOpenFile }: { live: Live; onSend(text: string): Promise<void>; onOpenFile(file: number, version: number): void }) {
+function Conversation({ live, onSend, current }: { live: Live; onSend(text: string): Promise<void>; current: PaneTarget | null }) {
+  const app = useApp();
   const { state, running, deltas, failure } = live;
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -165,6 +213,7 @@ function Conversation({ live, onSend, onOpenFile }: { live: Live; onSend(text: s
   const answered = new Set(messages.filter((m) => m.role === "agent" && m.turn !== null).map((m) => m.turn!));
   const liveTurns = [...new Set([...stepsByTurn.keys(), ...Object.keys(deltas).map(Number)])].filter((t) => !answered.has(t)).sort((a, b) => a - b);
   const files = new Map(state.files.map((f) => [f.id, f]));
+  const activeTasks = state.tasks.filter((t) => t.status === "queued" || t.status === "running");
 
   // The thread follows its end while the person is there; scrolled up, it stays put.
   useLayoutEffect(() => {
@@ -174,16 +223,7 @@ function Conversation({ live, onSend, onOpenFile }: { live: Live; onSend(text: s
 
   const shownSteps = new Set<number>();
   return (
-    <section className="conversation">
-      <header className="conv-head">
-        <h1 className="conv-title">{state.matter.title || "Novo assunto"}</h1>
-        {running && (
-          <span className="k-status k-tone-positive">
-            <span className="k-dot k-dot-pulse" />
-            Trabalhando
-          </span>
-        )}
-      </header>
+    <>
       <div
         className="thread-scroll"
         ref={scroller}
@@ -193,10 +233,7 @@ function Conversation({ live, onSend, onOpenFile }: { live: Live; onSend(text: s
         }}
       >
         <div className="thread">
-          {messages.length === 0 && !running && <p className="thread-empty">Faça uma pergunta sobre o acervo. Cada achado vem com a citação que o sustenta.</p>}
-          {messages.map((m, i) => {
-            const prev = messages[i - 1];
-            const same = prev?.role === m.role;
+          {messages.map((m) => {
             if (m.role === "notice")
               return (
                 <p key={m.id} className="notice">
@@ -205,9 +242,9 @@ function Conversation({ live, onSend, onOpenFile }: { live: Live; onSend(text: s
               );
             if (m.role === "person")
               return (
-                <div key={m.id} className={`msg msg-person${same ? " same" : ""}`}>
-                  {m.author && !same && <span className="msg-who">{m.author}</span>}
-                  <div className="bubble you">
+                <div key={m.id} className="msg-person">
+                  {m.author && m.author !== app.person.name && <span className="msg-who">{m.author}</span>}
+                  <div className="bubble">
                     <Markdown text={m.text} inline />
                   </div>
                 </div>
@@ -215,65 +252,73 @@ function Conversation({ live, onSend, onOpenFile }: { live: Live; onSend(text: s
             const steps = m.turn !== null && !shownSteps.has(m.turn) ? (stepsByTurn.get(m.turn) ?? []) : [];
             if (m.turn !== null) shownSteps.add(m.turn);
             return (
-              <div key={m.id} className="msg msg-agent">
-                {steps.length > 0 && <Steps steps={steps} />}
-                <Markdown text={m.text} className="agent-text" />
-                {m.mentions.length > 0 && (
-                  <div className="result-cards">
-                    {m.mentions.map((ref) => {
-                      const f = files.get(ref.file);
-                      return f ? <ResultCard key={`${ref.file}-${ref.version}`} file={f} version={ref.version} onOpen={() => onOpenFile(f.id, ref.version)} /> : null;
-                    })}
-                  </div>
-                )}
+              <div key={m.id} className="msg-agent">
+                {steps.length > 0 && <WorkLine steps={steps} />}
+                <Markdown text={m.text} />
+                {m.mentions.map((ref) => {
+                  const f = files.get(ref.file);
+                  return f ? <ResultCard key={`${ref.file}-${ref.version}`} file={f} version={ref.version} current={current?.kind === "result" && current.file === f.id} /> : null;
+                })}
               </div>
             );
           })}
           {liveTurns.map((t) => (
-            <div key={`live-${t}`} className="msg msg-agent">
-              {(stepsByTurn.get(t)?.length ?? 0) > 0 && <Steps steps={stepsByTurn.get(t)!} live={running} />}
-              {deltas[t] && <Markdown text={deltas[t]!} className="agent-text streaming" />}
+            <div key={`live-${t}`} className="msg-agent">
+              <WorkLine steps={stepsByTurn.get(t) ?? []} live={running} />
+              {deltas[t] && <Markdown text={deltas[t]!} />}
             </div>
           ))}
-          {running && <p className="activity">{activityOf(state.steps, state.tasks)}</p>}
-          {failure && <p className="k-note k-tone-danger turn-failure">{failure}</p>}
-          {state.tasks.length > 0 && <Tasks tasks={state.tasks} steps={state.steps} />}
+          {running && liveTurns.length === 0 && (
+            <div className="msg-agent">
+              <WorkLine steps={[]} live />
+            </div>
+          )}
+          {activeTasks.length > 0 && <Tasks tasks={activeTasks} />}
+          {failure && <p className="failure">{failure}</p>}
         </div>
       </div>
-      <Composer onSend={onSend} busy={running} />
-    </section>
+      <Composer onSend={onSend} placeholder={running ? "Orientar o agente…" : "Responder…"} />
+    </>
   );
 }
 
-function activityOf(steps: Step[], tasks: Task[]): string {
-  const runningTasks = tasks.filter((t) => t.status === "running").length;
-  if (runningTasks > 0) return `${plural(runningTasks, "tarefa trabalhando", "tarefas trabalhando")}…`;
-  const last = [...steps].filter((s) => s.task === null).sort((a, b) => b.id - a.id)[0];
-  return last?.title ? `${last.title}…` : "Pesquisando no acervo…";
+/** The icon of what a step did, by the tools it used: writing, delegating, citing, searching, reading, looking around. */
+function stepIcon(tools: string[]): IconName {
+  if (tools.includes("write") || tools.includes("edit")) return "pencil";
+  if (tools.some((t) => t.startsWith("task."))) return "people";
+  if (tools.includes("cite")) return "quote";
+  if (tools.includes("grep")) return "search";
+  if (tools.includes("read")) return "doc";
+  if (tools.includes("tree")) return "folder";
+  return "check";
 }
 
-function Steps({ steps, live = false }: { steps: Step[]; live?: boolean }) {
+/**
+ * What the agent did in a turn, in words. While it works, the step it is on; after, how many steps
+ * and documents. Opened, each step's title and the documents it read, which open beside.
+ */
+function WorkLine({ steps, live = false }: { steps: Step[]; live?: boolean }) {
+  const app = useApp();
   const [open, setOpen] = useState(false);
-  const errors = steps.filter((s) => s.error).length;
+  const names = new Map((app.nodes ?? []).map((n) => [n.id, n]));
+  const docs = new Set(steps.flatMap((s) => s.docs).filter((d) => names.has(d)));
+  const now = steps.at(-1)?.title;
+  const summary = live ? `${now ?? "Pensando"}…` : [plural(steps.length, "passo", "passos"), docs.size > 0 && plural(docs.size, "documento", "documentos")].filter(Boolean).join(" · ");
   return (
-    <div className="steps">
-      <button className="steps-line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name="search" size={16} />
-        <span>
-          {plural(steps.length, "consulta ao acervo", "consultas ao acervo")}
-          {live && " até agora"}
-        </span>
-        {errors > 0 && <span className="meta">{errors} com erro</span>}
-        <Icon name={open ? "chevron" : "chevron-right"} size={14} />
+    <div>
+      <button className="work-line" aria-expanded={open} onClick={() => steps.length > 0 && setOpen(!open)}>
+        {live ? <span className="spinner" /> : <Icon name="list" size={16} />}
+        <span className={`work-line-text${live ? " shimmer" : ""}`}>{summary}</span>
+        {steps.length > 0 && (
+          <span className="chev">
+            <Icon name="chevron-right" size={14} />
+          </span>
+        )}
       </button>
       {open && (
-        <ol className="step-list">
+        <ol className="steps">
           {steps.map((s) => (
-            <li key={s.id} className={s.error ? "step-error" : ""}>
-              <div className="step-title">{s.title || "Código"}</div>
-              <pre className="code">{s.code}</pre>
-              {s.output && <pre className="output">{s.output}</pre>}
-            </li>
+            <StepRow key={s.id} step={s} names={names} />
           ))}
         </ol>
       )}
@@ -281,66 +326,84 @@ function Steps({ steps, live = false }: { steps: Step[]; live?: boolean }) {
   );
 }
 
-function ResultCard({ file, version, onOpen }: { file: WorkFile; version: number; onOpen(): void }) {
+function StepRow({ step, names }: { step: Step; names: Map<number, { id: number; name: string; kind: "folder" | "document" }> }) {
+  const pane = usePane();
+  const docs = step.docs.flatMap((d) => names.get(d) ?? []);
+  return (
+    <li className={`step${step.error ? " failed" : ""}`}>
+      <span className="step-line">
+        <Icon name={step.error ? "alert" : stepIcon(step.tools)} size={16} />
+        {step.title}
+      </span>
+      {docs.length > 0 && (
+        <span className="step-docs">
+          {docs.map((d) => (
+            <button key={d.id} className="doc-chip" title={d.name} onClick={() => pane?.open({ kind: "node", id: d.id })}>
+              <Icon name={iconOf(d)} size={12} />
+              <span>{d.name}</span>
+            </button>
+          ))}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function ResultCard({ file, version, current }: { file: WorkFile; version: number; current: boolean }) {
+  const pane = usePane();
   const newer = file.rev > version;
   return (
-    <button className="result-card" onClick={onOpen}>
-      <span className="result-icon">
+    <button className="result-card" aria-current={current} onClick={() => pane?.open({ kind: "result", file: file.id, version })}>
+      <span className="result-card-icon">
         <Icon name="table" size={18} />
       </span>
-      <span className="result-text">
-        <span className="result-title">{workTitle(file.path)}</span>
+      <span className="result-card-text">
+        <span className="result-card-title">{fileTitle(file)}</span>
         <span className="meta">
-          v{version} · {newer ? <span className="newer">há uma versão mais nova (v{file.rev})</span> : `atualizado ${ago(file.updatedAt)}`}
-          {file.stale && !newer && <span className="newer"> · desatualizado</span>}
+          v{version} · {newer ? `mais nova: v${file.rev}` : ago(file.updatedAt)}
         </span>
       </span>
-      <Icon name="chevron-right" size={16} />
+      {file.stale && !newer && <span className="tag tag-stale">Desatualizado</span>}
     </button>
   );
 }
 
-const taskStatus: Record<Task["status"], { text: string; tone: string }> = {
-  queued: { text: "Na fila", tone: "neutral" },
-  running: { text: "Trabalhando", tone: "positive" },
-  done: { text: "Concluída", tone: "neutral" },
-  partial: { text: "Parcial", tone: "warning" },
-  failed: { text: "Falhou", tone: "danger" },
-  cancelled: { text: "Cancelada", tone: "neutral" },
+const taskStatus: Record<Task["status"], string> = {
+  queued: "Na fila",
+  running: "Trabalhando",
+  done: "Concluída",
+  partial: "Parcial",
+  failed: "Falhou",
+  cancelled: "Cancelada",
 };
 
-function Tasks({ tasks, steps }: { tasks: Task[]; steps: Step[] }) {
-  const active = tasks.filter((t) => t.status === "queued" || t.status === "running").length;
+function Tasks({ tasks }: { tasks: Task[] }) {
   return (
-    <div className="tasks-card k-card">
-      <div className="tasks-head">
-        <span className="tasks-title">Tarefas</span>
-        <span className="meta">{active > 0 ? `${active} de ${tasks.length} em andamento` : `${plural(tasks.length, "concluída", "concluídas")}`}</span>
-      </div>
-      <ul className="tasks">
-        {tasks.map((t) => {
-          const st = taskStatus[t.status];
-          const count = steps.filter((s) => s.task === t.id).length;
-          return (
-            <li key={t.id} className="task">
-              <span className={`k-dot k-tone-${st.tone}${t.status === "running" ? " k-dot-pulse" : ""}`} />
-              <span className="task-text">
-                <span className="task-title">
-                  {t.id} {t.title}
-                </span>
-                {t.status === "running" && t.step ? <span className="meta task-step">{t.step}</span> : <span className="meta">{st.text}{count > 0 && ` · ${plural(count, "consulta", "consultas")}`}</span>}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+    <div className="tasks">
+      {tasks.map((t) => (
+        <div key={t.id} className="task">
+          {t.status === "running" ? <span className="spinner" /> : <span className="dot" />}
+          <span className="task-title">
+            {t.id} · {t.title}
+          </span>
+          <span className="task-step">{t.step ?? taskStatus[t.status]}</span>
+        </div>
+      ))}
     </div>
   );
 }
 
-function Composer({ onSend, busy, autoFocus = false, placeholder, initial }: { onSend(text: string): Promise<void>; busy?: boolean; autoFocus?: boolean; placeholder?: string; initial?: string | null }) {
+function Composer({ onSend, placeholder, autoFocus = false, initial }: { onSend(text: string): Promise<void>; placeholder: string; autoFocus?: boolean; initial?: string | null }) {
   const [text, setText] = useState(initial ?? "");
   const [sending, setSending] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  // The box grows with what is written, up to its CSS max-height.
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
   const submit = async () => {
     const t = text.trim();
     if (!t || sending) return;
@@ -361,18 +424,10 @@ function Composer({ onSend, busy, autoFocus = false, placeholder, initial }: { o
   };
   return (
     <div className="dock">
-      <div className="composer k-box">
-        <textarea
-          value={text}
-          autoFocus={autoFocus}
-          rows={1}
-          placeholder={placeholder ?? (busy ? "Escreva para orientar o agente enquanto ele trabalha" : "Pergunte sobre o acervo")}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKey}
-          aria-label="Mensagem"
-        />
-        <button className="k-pill k-pill-ink k-pill-round" onClick={submit} disabled={!text.trim() || sending} aria-label="Enviar">
-          <Icon name="arrow-up" />
+      <div className="composer">
+        <textarea ref={area} value={text} autoFocus={autoFocus} rows={1} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} aria-label="Mensagem" />
+        <button className="send" onClick={submit} disabled={!text.trim() || sending} aria-label="Enviar">
+          <Icon name="arrow-up" size={18} />
         </button>
       </div>
     </div>
@@ -385,7 +440,7 @@ const examples = [
   "Há aditivos sem assinatura ou sem data?",
 ];
 
-export function NewMatter({ matters, onCreated }: { matters: MatterItem[] | null; onCreated(): void }) {
+export function NewMatter({ onCreated }: { onCreated(): void }) {
   const app = useApp();
   const [draft, setDraft] = useState<string | null>(null);
   const start = async (text: string) => {
@@ -400,31 +455,19 @@ export function NewMatter({ matters, onCreated }: { matters: MatterItem[] | null
       throw err;
     }
   };
-  const recent = [...(matters ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6);
   return (
-    <div className="new-matter">
-      <div className="new-matter-inner">
-        <h1>O que você quer saber do acervo?</h1>
-        <p className="k-hint">O agente pesquisa os documentos que você pode ler e liga cada achado a um trecho verificado do original.</p>
+    <div className="start">
+      <div className="start-inner">
+        <h1>O que você quer saber?</h1>
         <Composer key={draft ?? ""} onSend={start} autoFocus placeholder="Pergunte sobre contratos, aditivos, e-mails, planilhas…" initial={draft} />
-        <div className="examples">
+        <div className="suggestions">
           {examples.map((e) => (
-            <button key={e} className="example" onClick={() => setDraft(e)}>
+            <button key={e} className="suggestion" onClick={() => setDraft(e)}>
+              <Icon name="chat" size={16} />
               {e}
             </button>
           ))}
         </div>
-        {recent.length > 0 && (
-          <div className="recent">
-            <h2>Recentes</h2>
-            {recent.map((m) => (
-              <a key={m.id} className="recent-row" href={href({ screen: "matter", id: m.id })}>
-                <span>{m.title || "Sem título"}</span>
-                <span className="meta">{m.running ? "Trabalhando…" : ago(m.updatedAt)}</span>
-              </a>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );

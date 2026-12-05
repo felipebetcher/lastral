@@ -11,7 +11,7 @@ supports each finding). This file is the contract every part of the code follows
 | Name | What it is | UI (pt-BR) |
 |---|---|---|
 | org | A tenant. Same code for every org: only data tells them apart. One Postgres schema `org_<slug>` and one S3 prefix `orgs/<slug>/` | Organização |
-| library | The folders and documents people bring (layer 1). Agent path root `library/` | Acervo |
+| library | The folders and documents people bring (layer 1). Agent path root `library/` | Base de conhecimento |
 | transcription | The internal, invisible 1:1 Markdown translation of one original file (layer 2) | (never shown) |
 | section | A node of the search index, derived from a transcription (layer 3) | Seção |
 | matter | A conversation with its own workspace, results and tasks | Assunto |
@@ -186,7 +186,7 @@ read(target: string, opts?: { deep?: boolean; lines?: [number, number]; sheet?: 
 // A section or document: its text plus the list of children with word counts; `deep` returns the
 // whole subtree as one text; long text is cut with the exact call to continue.
 // "work/<path>.md": the file's content and its `rev`.
-// "files/<hash12>.png|jpg": the image itself (the model sees it).
+// "files/<hash12>.png|jpg|webp": the image itself (the model sees it).
 // "files/<hash12>.pdf": the page as a PDF document block (the model sees it).
 // "files/<hash12>.xlsx", { sheet, limit, offset }: typed rows of a sheet.
 
@@ -293,15 +293,15 @@ type LibraryNode = {
 };
 type Grant = { person: number; level: Level; node: number; nodePath: string; inherited: boolean; grantedBy: string | null; grantedAt: string };
 type View =
-  | { kind: "pages"; file: string; pages: { n: number; image: string }[] }          // image: "files/<hash12>.png"
+  | { kind: "pages"; file: string; pages: { n: number; image: string }[] }          // image: "files/<hash12>.webp"
   | { kind: "docx"; file: string }
   | { kind: "sheet"; file: string; sheets: { name: string; rows: string[][] }[] }
   | { kind: "email"; file: string; headers: { name: string; value: string }[]; body: string; attachments: { id: number; name: string }[] }
   | { kind: "markdown"; file: string; text: string };
 type MatterItem = { id: number; title: string; updatedAt: string; running: boolean };
 type Message = { id: number; seq: number; role: "person" | "agent" | "notice"; text: string; author: string | null; turn: number | null; createdAt: string; mentions: { file: number; version: number }[] };
-type Step = { id: number; turn: number; task: string | null; seq: number; title: string; code: string; output: string; error: boolean; at: string };
-type WorkFile = { id: number; path: string; rev: number; updatedAt: string; author: string; isResult: boolean; stale: { reason: string } | null; task: string | null };
+type Step = { id: number; turn: number; task: string | null; seq: number; title: string; tools: string[]; docs: number[]; error: boolean; at: string };
+type WorkFile = { id: number; path: string; title: string | null; rev: number; updatedAt: string; author: string; isResult: boolean; stale: { reason: string } | null; task: string | null };
 type WorkVersion = { file: number; n: number; content: string; author: string; summary: string | null; createdAt: string };
 type Task = { id: string; title: string; status: "queued" | "running" | "done" | "partial" | "failed" | "cancelled"; folder: string; step: string | null };
 type Evidence = { id: string; doc: number; path: string; quote: string; pages: number[]; boxes: { page: number; box: [number, number, number, number] }[]; exact: boolean; readable: boolean; view: View | null };
@@ -318,26 +318,37 @@ type MatterEvent =
 
 ## 10. The web app
 
-React 19, served by Bun's HTML import (`web/index.html`), styled with its own tokens. pt-BR throughout.
+React 19, served by Bun's HTML import (`web/index.html`), one stylesheet (`web/style.css`). Notion's
+structure for browsing the library, claude.ai's for the conversation and its work, glis's own colours
+(warm near-white ground, ink text and primary action, greys, the highlighter for verified quotes).
+pt-BR throughout; labels of two or three words, no explanatory subtitles. Routes are English hashes:
+`#/library`, `#/library/<id>`, `#/matters/<id>`, `#/matters/new` (the default), `#/people`.
 
 - **Login.**
-- **Shell:** left sidebar (Acervo, Assuntos with the list, Admin for admins); a mode switch
-  Entrada / Pesquisa.
-- **Acervo (Entrada):** folder tree and file list; drag and drop upload; new folder; new note
-  (Markdown editor); new version; rename; move; archive; a status pill per document with the input
-  step; open the viewer; an "Acesso" panel for people with `manage`.
-- **Assunto (Pesquisa):** in the center the conversation: messages, the agent's steps collapsed
-  ("14 consultas ao acervo") opening into code and output, a card per mentioned result (title,
-  version, "atualizado agora", "há uma versão mais nova"), a live card of tasks. On the right three
-  tabs: **Resultados** (timeline, newest changed on top, versions, diff by word and by table cell,
-  stale badge with "Atualizar", edit), **Fontes** (the evidence; click opens the viewer), **Área de
-  trabalho** (the `work/` tree, task folders included).
-- **Viewer:** PDF and images: the page render with the evidence boxes drawn over it; DOCX:
-  docx-preview with the quote marked; sheet: grid with the row marked; email: headers and body;
-  note: rendered Markdown.
-- **Rendering:** markdown-it (`html: false`); `[[E101]]` becomes an evidence chip and `[[library/…]]`
-  / `[[work/…]]` a link chip; table cells starting with `**Conflito:**` or `**Lacuna:**` are tinted.
-- **Admin:** people (create, password, admin flag).
+- **Sidebar:** the organisation; "Novo assunto"; "Base de conhecimento"; the person's matters
+  (newest first, a dot while the agent works); "Pessoas" for admins; the person, with "Sair".
+- **Base de conhecimento:** one tree over the whole screen, folders and documents opened by
+  chevrons (an email's attachments under it), what is open remembered. The first row, "Novo", adds
+  files, a folder or a note at the top; a folder's hover "+" adds inside it; every row's hover "…"
+  has edit note, new version, rename, move, access (for `manage`) and archive. Files dropped on a
+  folder go into it. A row shows its input step while it runs or failed (with retry), its version
+  past v1, and when it changed. A document opens in a pane on the right (the tree stays), resizable.
+- **Assunto:** the conversation in a reading column, the composer under it. The agent's work in a
+  turn is one line: the step it is on while it works, then "N passos · M documentos"; opened, each
+  step's title with an icon for what it did and the documents it read (never code or output). A
+  card per mentioned result (its first heading, version, "Desatualizado"); a result the agent just
+  delivered opens beside the conversation. "Arquivos" in the top bar opens the `work/` tree.
+- **Pane** (beside the tree or the conversation): a result (versions, differences by word and by
+  table cell, the stale warning with "Atualizar", edit), the workspace, or an original. An original
+  opened from a result goes on top of it, with a way back.
+- **Original:** PDF and images: the page render with the evidence boxes drawn over it; DOCX:
+  docx-preview with the quote marked; sheet: grid with the row marked; email: headers, body and
+  attachments; note: rendered Markdown. Opened at an evidence, its quote stays above it.
+- **Rendering:** markdown-it (`html: false`); `[[E101]]` becomes a citation numbered in the order
+  the text cites (hover: document, section, page, the quote and, for scans, the passage cropped
+  from the page; click: the original at the quote); `[[library/…]]` / `[[work/…]]` a link with the
+  item's icon; table cells starting with `**Conflito:**` or `**Lacuna:**` are tinted.
+- **Pessoas:** people (create, password, admin flag).
 
 ## 11. Demo scenario (synthetic data, marked as simulated)
 

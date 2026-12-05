@@ -200,8 +200,13 @@ create table if not exists step (
   code text not null default '',
   output text not null default '',
   error boolean not null default false,
+  -- What a person sees of the step: the tools it used and the documents it showed the agent.
+  tools text[] not null default '{}',
+  docs bigint[] not null default '{}',
   at timestamptz not null default now()
 );
+alter table step add column if not exists tools text[] not null default '{}';
+alter table step add column if not exists docs bigint[] not null default '{}';
 create index if not exists step_turn on step(turn, seq);
 
 create table if not exists work_file (

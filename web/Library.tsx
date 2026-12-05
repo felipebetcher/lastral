@@ -1,18 +1,20 @@
-// Acervo, the input mode (docs/design.md, section 10): the folder tree, the current folder's files,
-// upload by drop or button, notes, versions, rename, move, archive, input status, and access.
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+// The knowledge base (docs/design.md, section 10): one tree of folders and documents over the whole
+// screen, opened by chevrons, with what can be added first and each row's tools on hover. Files
+// dropped on a folder go into it. A document opens in a pane beside the tree.
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { Access } from "./Access.tsx";
 import { api, message, type LibraryNode } from "./api.ts";
-import { useApp } from "./context.tsx";
-import { ago, bytes, ingestLabel, isRunning, plural } from "./format.ts";
-import { Icon, type IconName } from "./icons.tsx";
+import { PaneContext, useApp, type Pane } from "./context.tsx";
+import { ago, bytes, ingestLabel, isRunning } from "./format.ts";
+import { Icon, iconOf } from "./icons.tsx";
 import { NoteEditor } from "./NoteEditor.tsx";
-import { go, href } from "./router.ts";
-import { AskName, Dialog, More, StatusPill } from "./ui.tsx";
+import { go } from "./router.ts";
+import { AskName, Dialog, MenuButton, Split, type MenuItem } from "./ui.tsx";
+import { OriginalPane } from "./Viewer.tsx";
 
 type Modal =
-  | { kind: "folder" }
-  | { kind: "note"; node: LibraryNode | null }
+  | { kind: "folder"; parent: number | null }
+  | { kind: "note"; parent: number | null; node: LibraryNode | null }
   | { kind: "rename"; node: LibraryNode }
   | { kind: "move"; node: LibraryNode }
   | { kind: "archive"; node: LibraryNode }
@@ -20,23 +22,32 @@ type Modal =
 
 const canEdit = (n: LibraryNode | null) => !n || n.level !== "read";
 
-export function iconOf(node: LibraryNode): IconName {
-  if (node.kind === "folder") return "folder";
-  const ext = node.name.slice(node.name.lastIndexOf(".") + 1).toLowerCase();
-  if (ext === "md") return "note";
-  if (ext === "eml") return "mail";
-  if (ext === "xlsx" || ext === "xls" || ext === "csv") return "sheet";
-  return "doc";
+const EXPANDED = "glis.expanded";
+
+function useExpanded(): [Set<number>, (id: number, open?: boolean) => void] {
+  const [set, setSet] = useState<Set<number>>(() => new Set(JSON.parse(localStorage.getItem(EXPANDED) ?? "[]") as number[]));
+  const toggle = (id: number, open?: boolean) =>
+    setSet((s) => {
+      const on = open ?? !s.has(id);
+      if (on === s.has(id)) return s;
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      localStorage.setItem(EXPANDED, JSON.stringify([...next]));
+      return next;
+    });
+  return [set, toggle];
 }
 
-export function Library({ folder }: { folder: number | null }) {
+export function Library({ open }: { open: number | null }) {
   const app = useApp();
   const nodes = app.nodes;
   const [modal, setModal] = useState<Modal | null>(null);
-  const [uploading, setUploading] = useState<number>(0);
-  const [dragging, setDragging] = useState(false);
-  const upload = useRef<HTMLInputElement>(null);
-  const version = useRef<HTMLInputElement>(null);
+  const [expanded, toggle] = useExpanded();
+  const [drop, setDrop] = useState<number | null | undefined>(undefined);
+  const picker = useRef<HTMLInputElement>(null);
+  const pickInto = useRef<number | null>(null);
+  const versionPicker = useRef<HTMLInputElement>(null);
   const versionOf = useRef<LibraryNode | null>(null);
 
   const byParent = useMemo(() => {
@@ -50,7 +61,6 @@ export function Library({ folder }: { folder: number | null }) {
     return map;
   }, [nodes]);
   const byId = useMemo(() => new Map((nodes ?? []).map((n) => [n.id, n])), [nodes]);
-  const current = folder === null ? null : (byId.get(folder) ?? null);
   const running = (nodes ?? []).some((n) => isRunning(n.ingest));
 
   // While anything is being read, the library is asked again every few seconds.
@@ -59,6 +69,12 @@ export function Library({ folder }: { folder: number | null }) {
     const t = setInterval(() => app.reloadLibrary().catch(() => {}), 3000);
     return () => clearInterval(t);
   }, [running, app]);
+
+  // What opens from elsewhere (a link, a mention) shows where it lies.
+  useEffect(() => {
+    if (open === null) return;
+    for (let n = byId.get(open); n && n.parent !== null; n = byId.get(n.parent)) toggle(n.parent, true);
+  }, [open, byId]);
 
   const act = async (what: Promise<unknown>, done?: string) => {
     try {
@@ -70,88 +86,133 @@ export function Library({ folder }: { folder: number | null }) {
     }
   };
 
-  const send = async (files: File[]) => {
+  const send = async (files: File[], parent: number | null) => {
     if (files.length === 0) return;
     const form = new FormData();
-    form.set("parent", folder === null ? "" : String(folder));
+    form.set("parent", parent === null ? "" : String(parent));
     for (const f of files) form.append("file", f);
-    setUploading(files.length);
-    await act(api("/library/upload", { body: form }), files.length === 1 ? `${files[0]!.name} enviado.` : `${files.length} arquivos enviados.`);
-    setUploading(0);
+    if (parent !== null) toggle(parent, true);
+    await act(api("/library/upload", { body: form }), files.length === 1 ? `${files[0]!.name} enviado` : `${files.length} arquivos enviados`);
+  };
+  const pick = (parent: number | null) => {
+    pickInto.current = parent;
+    picker.current?.click();
   };
 
+  // A drop goes to the folder under the pointer, a document's folder, or the top of the tree.
+  const dropTarget = (e: DragEvent): number | null => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>("[data-into]");
+    const into = row?.dataset.into;
+    return into ? Number(into) : null;
+  };
+  const onDragOver = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    const target = dropTarget(e);
+    if (!canEdit(target === null ? null : (byId.get(target) ?? null))) return;
+    e.preventDefault();
+    setDrop(target);
+  };
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
-    setDragging(false);
-    if (canEdit(current)) send([...e.dataTransfer.files]);
+    const target = dropTarget(e);
+    setDrop(undefined);
+    send([...e.dataTransfer.files], target);
   };
 
-  const trail: LibraryNode[] = [];
-  for (let n = current; n; n = n.parent === null ? null : (byId.get(n.parent) ?? null)) trail.unshift(n);
-  const children = byParent.get(folder) ?? [];
+  const addItems = (parent: number | null): MenuItem[] => [
+    { label: "Enviar arquivos", icon: "upload", onSelect: () => pick(parent) },
+    { label: "Nova pasta", icon: "folder", onSelect: () => setModal({ kind: "folder", parent }) },
+    { label: "Nova nota", icon: "note", onSelect: () => setModal({ kind: "note", parent, node: null }) },
+  ];
+  const moreItems = (node: LibraryNode): MenuItem[] => [
+    node.kind === "document" && node.name.toLowerCase().endsWith(".md") && canEdit(node) && { label: "Editar nota", icon: "pencil", onSelect: () => setModal({ kind: "note", parent: node.parent, node }) },
+    node.kind === "document" &&
+      canEdit(node) && {
+        label: "Nova versão",
+        icon: "upload",
+        onSelect: () => {
+          versionOf.current = node;
+          versionPicker.current?.click();
+        },
+      },
+    canEdit(node) && { label: "Renomear", icon: "pencil", onSelect: () => setModal({ kind: "rename", node }) },
+    canEdit(node) && { label: "Mover", icon: "folder", onSelect: () => setModal({ kind: "move", node }) },
+    node.level === "manage" && { label: "Acesso", icon: "lock", onSelect: () => setModal({ kind: "access", node }) },
+    canEdit(node) && "separator",
+    canEdit(node) && { label: "Arquivar", icon: "archive", danger: true, onSelect: () => setModal({ kind: "archive", node }) },
+  ];
 
-  if (folder !== null && nodes && !current) {
-    return (
-      <div className="screen">
-        <p className="empty-screen">
-          Esta pasta não existe ou está fora do seu acesso. <a href={href({ screen: "library", folder: null })}>Voltar ao acervo</a>
-        </p>
-      </div>
-    );
-  }
+  // Each row with the folder a drop on it goes to; a document's children are an email's attachments.
+  const rows: { node: LibraryNode; depth: number; folder: number | null; attachment: boolean }[] = [];
+  const walk = (parent: LibraryNode | null, folder: number | null, depth: number) => {
+    for (const n of byParent.get(parent?.id ?? null) ?? []) {
+      const into = n.kind === "folder" ? n.id : folder;
+      rows.push({ node: n, depth, folder: into, attachment: parent?.kind === "document" });
+      if (expanded.has(n.id)) walk(n, into, depth + 1);
+    }
+  };
+  walk(null, null, 0);
 
-  return (
-    <div className="screen library">
-      <header className="screen-head">
-        <nav className="crumbs" aria-label="Caminho">
-          <a href={href({ screen: "library", folder: null })} className={current ? "" : "here"}>
-            Acervo
-          </a>
-          {trail.map((n) => (
-            <span key={n.id} className="crumb">
-              <Icon name="chevron-right" size={14} />
-              <a href={href({ screen: "library", folder: n.id })} className={n === current ? "here" : ""}>
-                {n.name}
-              </a>
-            </span>
+  const pane: Pane = { open: (t) => t.kind === "node" && go({ screen: "library", open: t.id }), current: open === null ? null : { kind: "node", id: open } };
+
+  const tree = (
+    <div className="page">
+      <div className="page-inner">
+        <h1 className="page-title">Base de conhecimento</h1>
+        <div
+          className={`tree${drop === null ? " dropping" : ""}`}
+          role="tree"
+          onDragOver={onDragOver}
+          onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDrop(undefined)}
+          onDrop={onDrop}
+        >
+          <MenuButton
+            label="Novo"
+            icon={null}
+            align="start"
+            className="row row-new"
+            text={
+              <>
+                <span className="row-toggle leaf" />
+                <Icon name="plus" size={16} />
+                <span className="row-name">Novo</span>
+              </>
+            }
+            items={addItems(null)}
+          />
+          {nodes === null && <p className="tree-empty loading">Carregando…</p>}
+          {rows.map(({ node, depth, folder, attachment }) => (
+            <Row
+              key={node.id}
+              node={node}
+              depth={depth}
+              open={expanded.has(node.id)}
+              folder={folder}
+              attachment={attachment}
+              selected={node.id === open}
+              dropping={drop === node.id && node.kind === "folder"}
+              hasChildren={(byParent.get(node.id)?.length ?? 0) > 0}
+              onToggle={() => toggle(node.id)}
+              onOpen={() => (node.kind === "folder" ? toggle(node.id) : go({ screen: "library", open: node.id }))}
+              onRetry={() => act(api(`/library/nodes/${node.id}/retry`, { method: "POST" }))}
+              add={node.kind === "folder" && canEdit(node) ? addItems(node.id) : null}
+              more={moreItems(node)}
+            />
           ))}
-        </nav>
-        <div className="head-actions">
-          {current?.level === "manage" && (
-            <button className="k-pill k-pill-plain k-pill-small" onClick={() => setModal({ kind: "access", node: current })}>
-              <Icon name="lock" size={16} />
-              Acesso
-            </button>
-          )}
-          {canEdit(current) && (
-            <>
-              <button className="k-pill k-pill-fill k-pill-small" onClick={() => setModal({ kind: "folder" })}>
-                <Icon name="folder" size={16} />
-                Nova pasta
-              </button>
-              <button className="k-pill k-pill-fill k-pill-small" onClick={() => setModal({ kind: "note", node: null })}>
-                <Icon name="note" size={16} />
-                Nova nota
-              </button>
-              <button className="k-pill k-pill-ink k-pill-small" onClick={() => upload.current?.click()} disabled={uploading > 0}>
-                <Icon name="upload" size={16} />
-                {uploading ? `Enviando ${uploading}…` : "Enviar arquivos"}
-              </button>
-            </>
-          )}
+          {drop !== undefined && <div className="drop-hint">Soltar em {drop === null ? "Base de conhecimento" : (byId.get(drop)?.name ?? "")}</div>}
         </div>
         <input
-          ref={upload}
+          ref={picker}
           type="file"
           multiple
           hidden
           onChange={(e) => {
-            send([...(e.target.files ?? [])]);
+            send([...(e.target.files ?? [])], pickInto.current);
             e.target.value = "";
           }}
         />
         <input
-          ref={version}
+          ref={versionPicker}
           type="file"
           hidden
           onChange={(e) => {
@@ -161,95 +222,31 @@ export function Library({ folder }: { folder: number | null }) {
             if (!file || !node) return;
             const form = new FormData();
             form.set("file", file);
-            act(api(`/library/nodes/${node.id}/version`, { body: form }), `Nova versão de ${node.name} enviada.`);
+            act(api(`/library/nodes/${node.id}/version`, { body: form }), `Nova versão de ${node.name} enviada`);
           }}
         />
-      </header>
-      <div className="library-body">
-        <aside className="tree" aria-label="Pastas">
-          <a className={`tree-row${folder === null ? " current" : ""}`} href={href({ screen: "library", folder: null })}>
-            <Icon name="library" size={16} />
-            <span>Acervo</span>
-          </a>
-          <FolderTree parent={null} byParent={byParent} current={folder} open={new Set(trail.map((n) => n.id))} depth={1} />
-        </aside>
-        <section
-          className={`files${dragging ? " dragging" : ""}`}
-          onDragOver={(e) => {
-            if (!canEdit(current) || !e.dataTransfer.types.includes("Files")) return;
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDragging(false)}
-          onDrop={onDrop}
-        >
-          {nodes === null ? (
-            <p className="k-loading files-empty">Carregando…</p>
-          ) : children.length === 0 ? (
-            <div className="files-empty">
-              <Icon name="upload" size={28} />
-              <p>{canEdit(current) ? "Arraste arquivos para cá ou use “Enviar arquivos”." : "Esta pasta está vazia."}</p>
-              {canEdit(current) && <p className="meta">PDF, imagens, DOCX, XLSX, CSV, e-mails (.eml) e notas em Markdown.</p>}
-            </div>
-          ) : (
-            <table className="file-table">
-              <thead>
-                <tr>
-                  <th>Nome</th>
-                  <th>Situação</th>
-                  <th className="num">Versão</th>
-                  <th>Atualizado</th>
-                  <th aria-label="Ações" />
-                </tr>
-              </thead>
-              <tbody>
-                {children.map((n) => (
-                  <Rows
-                    key={n.id}
-                    node={n}
-                    depth={0}
-                    byParent={byParent}
-                    onOpen={(node) => (node.kind === "folder" ? go({ screen: "library", folder: node.id }) : app.openViewer({ kind: "node", id: node.id }))}
-                    onRetry={(node) => act(api(`/library/nodes/${node.id}/retry`, { method: "POST" }), `Lendo ${node.name} de novo.`)}
-                    menu={(node) => [
-                      node.kind === "document" && { label: "Abrir", icon: "doc", onSelect: () => app.openViewer({ kind: "node", id: node.id }) },
-                      node.kind === "document" && node.name.toLowerCase().endsWith(".md") && canEdit(node) && { label: "Editar nota", icon: "pencil", onSelect: () => setModal({ kind: "note", node }) },
-                      node.kind === "document" &&
-                        canEdit(node) && {
-                          label: "Nova versão",
-                          icon: "upload",
-                          onSelect: () => {
-                            versionOf.current = node;
-                            version.current?.click();
-                          },
-                        },
-                      canEdit(node) && { label: "Renomear", icon: "pencil", onSelect: () => setModal({ kind: "rename", node }) },
-                      canEdit(node) && { label: "Mover", icon: "folder", onSelect: () => setModal({ kind: "move", node }) },
-                      node.level === "manage" && { label: "Acesso", icon: "lock", onSelect: () => setModal({ kind: "access", node }) },
-                      canEdit(node) && { label: "Arquivar", danger: true, onSelect: () => setModal({ kind: "archive", node }) },
-                    ]}
-                  />
-                ))}
-              </tbody>
-            </table>
-          )}
-          {dragging && <div className="drop-veil">Solte para enviar a {current ? current.name : "Acervo"}</div>}
-        </section>
       </div>
+    </div>
+  );
+
+  return (
+    <PaneContext.Provider value={pane}>
+      <Split remember="library" main={tree} pane={open === null ? null : <OriginalPane key={open} target={{ kind: "node", id: open }} onClose={() => go({ screen: "library", open: null })} onOpen={pane.open} />} />
 
       {modal?.kind === "folder" && (
         <AskName
           title="Nova pasta"
-          label="Nome da pasta"
-          action="Criar pasta"
+          action="Criar"
           onClose={() => setModal(null)}
-          onSubmit={(name) => act(api("/library/folders", { body: { parent: folder, name } }))}
+          onSubmit={async (name) => {
+            await act(api("/library/folders", { body: { parent: modal.parent, name } }));
+            if (modal.parent !== null) toggle(modal.parent, true);
+          }}
         />
       )}
       {modal?.kind === "rename" && (
         <AskName
-          title={`Renomear ${modal.node.kind === "folder" ? "pasta" : "documento"}`}
-          label="Novo nome"
+          title="Renomear"
           initial={modal.node.name}
           action="Renomear"
           onClose={() => setModal(null)}
@@ -259,20 +256,21 @@ export function Library({ folder }: { folder: number | null }) {
           }}
         />
       )}
-      {modal?.kind === "note" && <NoteEditor parent={folder} node={modal.node} onClose={() => setModal(null)} onSaved={() => app.reloadLibrary()} />}
-      {modal?.kind === "move" && <MoveDialog node={modal.node} byParent={byParent} onClose={() => setModal(null)} onMove={(parent) => act(api(`/library/nodes/${modal.node.id}`, { method: "PATCH", body: { parent } }), `${modal.node.name} movido.`)} />}
+      {modal?.kind === "note" && <NoteEditor parent={modal.parent} node={modal.node} onClose={() => setModal(null)} onSaved={() => app.reloadLibrary()} />}
+      {modal?.kind === "move" && <MoveDialog node={modal.node} byParent={byParent} onClose={() => setModal(null)} onMove={(parent) => act(api(`/library/nodes/${modal.node.id}`, { method: "PATCH", body: { parent } }), `${modal.node.name} movido`)} />}
       {modal?.kind === "archive" && (
         <Dialog title={`Arquivar ${modal.node.name}?`} onClose={() => setModal(null)}>
-          <p className="k-hint">{modal.node.kind === "folder" ? "A pasta e tudo o que ela contém deixam de aparecer no acervo e nas pesquisas." : "O documento deixa de aparecer no acervo e nas pesquisas."}</p>
-          <div className="form-actions">
-            <button className="k-pill k-pill-plain" onClick={() => setModal(null)}>
+          <p className="meta">Deixa de aparecer na base e nas pesquisas.</p>
+          <div className="actions">
+            <button className="btn" onClick={() => setModal(null)}>
               Cancelar
             </button>
             <button
-              className="k-pill k-pill-ink"
+              className="btn btn-primary"
               onClick={() => {
                 setModal(null);
-                act(api(`/library/nodes/${modal.node.id}/archive`, { method: "POST" }), `${modal.node.name} arquivado.`);
+                if (open === modal.node.id) go({ screen: "library", open: null });
+                act(api(`/library/nodes/${modal.node.id}/archive`, { method: "POST" }), `${modal.node.name} arquivado`);
               }}
             >
               Arquivar
@@ -281,123 +279,98 @@ export function Library({ folder }: { folder: number | null }) {
         </Dialog>
       )}
       {modal?.kind === "access" && <Access node={modal.node} onClose={() => setModal(null)} />}
-    </div>
+    </PaneContext.Provider>
   );
 }
 
-function FolderTree({ parent, byParent, current, open, depth }: { parent: number | null; byParent: Map<number | null, LibraryNode[]>; current: number | null; open: Set<number>; depth: number }) {
-  const folders = (byParent.get(parent) ?? []).filter((n) => n.kind === "folder");
-  const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  return (
-    <>
-      {folders.map((f) => {
-        const sub = (byParent.get(f.id) ?? []).some((n) => n.kind === "folder");
-        const isOpen = open.has(f.id) || expanded.has(f.id);
-        return (
-          <div key={f.id}>
-            <div className={`tree-row${f.id === current ? " current" : ""}`} style={{ paddingLeft: `calc(${depth} * var(--s-4))` }}>
-              <button
-                className="tree-toggle"
-                aria-label={isOpen ? "Recolher" : "Expandir"}
-                style={{ visibility: sub ? "visible" : "hidden" }}
-                onClick={() =>
-                  setExpanded((s) => {
-                    const next = new Set(s);
-                    if (next.has(f.id)) next.delete(f.id);
-                    else next.add(f.id);
-                    return next;
-                  })
-                }
-              >
-                <Icon name={isOpen ? "chevron" : "chevron-right"} size={14} />
-              </button>
-              <a href={href({ screen: "library", folder: f.id })}>
-                <Icon name="folder" size={16} />
-                <span>{f.name}</span>
-              </a>
-            </div>
-            {isOpen && sub && <FolderTree parent={f.id} byParent={byParent} current={current} open={open} depth={depth + 1} />}
-          </div>
-        );
-      })}
-    </>
-  );
-}
-
-function Rows({
+function Row({
   node,
   depth,
-  byParent,
+  open,
+  folder,
+  attachment,
+  selected,
+  dropping,
+  hasChildren,
+  onToggle,
   onOpen,
   onRetry,
-  menu,
+  add,
+  more,
 }: {
   node: LibraryNode;
   depth: number;
-  byParent: Map<number | null, LibraryNode[]>;
-  onOpen(n: LibraryNode): void;
-  onRetry(n: LibraryNode): void;
-  menu(n: LibraryNode): Parameters<typeof More>[0]["items"];
-}): ReactNode {
-  // A document's children are its attachments (an email's), listed under it.
-  const attachments = node.kind === "document" ? (byParent.get(node.id) ?? []) : [];
-  const folderCount = node.kind === "folder" ? (byParent.get(node.id) ?? []).length : 0;
+  open: boolean;
+  folder: number | null;
+  attachment: boolean;
+  selected: boolean;
+  dropping: boolean;
+  hasChildren: boolean;
+  onToggle(): void;
+  onOpen(): void;
+  onRetry(): void;
+  add: MenuItem[] | null;
+  more: MenuItem[];
+}) {
+  const v = node.version;
+  const status = node.ingest && node.ingest.state !== "done" ? ingestLabel(node.ingest) : null;
   return (
-    <>
-      <tr className={`k-tap${depth ? " attachment" : ""}`} onClick={() => onOpen(node)}>
-        <td>
-          <span className="file-name" style={{ paddingLeft: depth ? "var(--s-6)" : 0 }}>
-            <span className="file-icon">
-              <Icon name={depth ? "clip" : iconOf(node)} size={16} />
-            </span>
-            <span className="file-text">
-              <span className="file-title">{node.name}</span>
-              {node.ingest?.state === "failed" && node.ingest.error && <span className="file-error">{node.ingest.error}</span>}
-            </span>
-            {node.kind === "folder" && <span className="meta">{folderCount === 0 ? "vazia" : plural(folderCount, "item", "itens")}</span>}
-          </span>
-        </td>
-        <td>{node.ingest && <Ingest node={node} onRetry={onRetry} />}</td>
-        <td className="num meta">{node.version ? `v${node.version.n}` : ""}</td>
-        <td className="meta">
-          {node.version ? (
-            <span title={node.version.createdBy ?? undefined}>
-              {ago(node.version.createdAt)} · {bytes(node.version.size)}
-            </span>
-          ) : (
-            ago(node.createdAt)
+    <div
+      className={`row${dropping ? " dropping" : ""}`}
+      style={{ "--depth": depth } as CSSProperties}
+      role="treeitem"
+      aria-selected={selected}
+      aria-expanded={hasChildren ? open : undefined}
+      data-into={folder ?? ""}
+      onClick={onOpen}
+    >
+      <button
+        className={`row-toggle${hasChildren ? "" : " leaf"}`}
+        aria-label={open ? "Recolher" : "Expandir"}
+        aria-expanded={open}
+        tabIndex={hasChildren ? 0 : -1}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+      >
+        <Icon name="chevron-right" size={14} />
+      </button>
+      <span className="row-icon">
+        <Icon name={attachment ? "clip" : iconOf(node)} size={16} />
+      </span>
+      <span className="row-name" title={node.name}>
+        {node.name}
+      </span>
+      {v && v.n > 1 && <span className="row-version">v{v.n}</span>}
+      <span className="row-fill" />
+      {status && (
+        <span className={`row-status${node.ingest!.state === "failed" ? " failed" : ""}`} title={node.ingest!.error ?? undefined}>
+          {status.running ? <span className="spinner" /> : <Icon name="alert" size={14} />}
+          {status.text}
+          {node.ingest!.state === "failed" && (
+            <button
+              className="btn btn-sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRetry();
+              }}
+            >
+              Tentar de novo
+            </button>
           )}
-        </td>
-        <td className="row-actions" onClick={(e) => e.stopPropagation()}>
-          <More items={menu(node)} />
-        </td>
-      </tr>
-      {attachments.map((a) => (
-        <Rows key={a.id} node={a} depth={depth + 1} byParent={byParent} onOpen={onOpen} onRetry={onRetry} menu={menu} />
-      ))}
-    </>
-  );
-}
-
-function Ingest({ node, onRetry }: { node: LibraryNode; onRetry(n: LibraryNode): void }) {
-  const s = node.ingest!;
-  const label = ingestLabel(s);
-  return (
-    <span className="ingest">
-      <StatusPill text={label.text} tone={label.tone} pulse={label.running && s.state === "running"} />
-      {s.state === "failed" && (
-        <button
-          className="k-pill k-pill-plain k-pill-small"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRetry(node);
-          }}
-        >
-          <Icon name="refresh" size={14} />
-          Tentar de novo
-        </button>
+        </span>
       )}
-    </span>
+      {v && (
+        <span className="row-when" title={`v${v.n}${v.createdBy ? ` · ${v.createdBy}` : ""} · ${bytes(v.size)}`}>
+          {ago(v.createdAt)}
+        </span>
+      )}
+      <span className="row-tools" onClick={(e) => e.stopPropagation()}>
+        {add && <MenuButton label="Adicionar aqui" icon="plus" items={add} />}
+        <MenuButton label="Mais ações" items={more} />
+      </span>
+    </div>
   );
 }
 
@@ -415,31 +388,35 @@ function MoveDialog({ node, byParent, onClose, onMove }: { node: LibraryNode; by
   walk(null, 1);
   return (
     <Dialog title={`Mover ${node.name}`} onClose={onClose}>
-      <div className="pick-list" role="listbox" aria-label="Pasta de destino">
-        <button role="option" aria-selected={target === null} className="pick-row" onClick={() => setTarget(null)}>
-          <Icon name="library" size={16} />
-          Acervo
-        </button>
+      <div className="tree" role="listbox" aria-label="Destino">
+        <div className="row" role="option" aria-selected={target === null} onClick={() => setTarget(null)}>
+          <span className="row-icon">
+            <Icon name="book" size={16} />
+          </span>
+          <span className="row-name">Base de conhecimento</span>
+        </div>
         {rows.map(({ node: f, depth }) => (
-          <button key={f.id} role="option" aria-selected={target === f.id} className="pick-row" style={{ paddingLeft: `calc(${depth} * var(--s-4) + var(--s-3))` }} onClick={() => setTarget(f.id)} disabled={f.level === "read"}>
-            <Icon name="folder" size={16} />
-            {f.name}
-          </button>
+          <div key={f.id} className="row" role="option" aria-selected={target === f.id} aria-disabled={f.level === "read"} style={{ "--depth": depth } as CSSProperties} onClick={() => f.level !== "read" && setTarget(f.id)}>
+            <span className="row-icon">
+              <Icon name="folder" size={16} />
+            </span>
+            <span className={`row-name${f.level === "read" ? " faint" : ""}`}>{f.name}</span>
+          </div>
         ))}
       </div>
-      <div className="form-actions">
-        <button className="k-pill k-pill-plain" onClick={onClose}>
+      <div className="actions">
+        <button className="btn" onClick={onClose}>
           Cancelar
         </button>
         <button
-          className="k-pill k-pill-ink"
+          className="btn btn-primary"
           disabled={target === node.parent}
           onClick={() => {
             onClose();
             onMove(target);
           }}
         >
-          Mover para cá
+          Mover
         </button>
       </div>
     </Dialog>

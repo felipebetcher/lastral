@@ -256,8 +256,9 @@ async function runTool(a: AgentRef, c: ReturnType<typeof toolContext>, turnId: n
   if (output.length > limits.outputChars) output = `${output.slice(0, limits.outputChars)}\n… output cut at ${limits.outputChars} characters; print less, or read in parts.`;
   const db = c.db;
   const id = (await db<{ id: number }[]>`
-    insert into step (turn, seq, title, code, output, error)
-    select ${turnId}, coalesce(max(seq), 0) + 1, ${title.slice(0, 200)}, ${code}, ${output}, ${error} from step where turn = ${turnId}
+    insert into step (turn, seq, title, code, output, error, tools, docs)
+    select ${turnId}, coalesce(max(seq), 0) + 1, ${title.slice(0, 200)}, ${code}, ${output}, ${error}, ${c.tools}::text[], ${[...c.docs]}::bigint[]
+    from step where turn = ${turnId}
     returning id`)[0]!.id;
   const [step] = await steps(db, a.matter, id);
   if (step) await emit(db, a.org, a.matter, { kind: "step", step });

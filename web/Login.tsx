@@ -23,21 +23,20 @@ export function Login({ onSignedIn }: { onSignedIn(me: { person: Person; org: { 
     <div className="login">
       <form className="login-card" onSubmit={submit}>
         <div className="wordmark">glis</div>
-        <p className="login-lede">Acervo jurídico com pesquisa que cita a fonte.</p>
-        <label className="k-field">
-          <span className="k-label">E-mail</span>
-          <span className="k-input">
+        <label className="field">
+          <span>E-mail</span>
+          <span className="input">
             <input type="email" autoComplete="username" autoFocus required value={email} onChange={(e) => setEmail(e.target.value)} />
           </span>
         </label>
-        <label className="k-field">
-          <span className="k-label">Senha</span>
-          <span className="k-input">
+        <label className="field">
+          <span>Senha</span>
+          <span className="input">
             <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           </span>
         </label>
-        {error && <p className="k-error">{error}</p>}
-        <button className="k-pill k-pill-ink login-submit" disabled={busy}>
+        {error && <p className="error">{error}</p>}
+        <button className="btn btn-primary" disabled={busy}>
           {busy ? "Entrando…" : "Entrar"}
         </button>
       </form>

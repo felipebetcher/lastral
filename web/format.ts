@@ -31,9 +31,14 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
-/** A work file's title: its name without ".md". */
+/** A work file's name without ".md". */
 export function workTitle(path: string): string {
   return baseName(path).replace(/\.md$/i, "");
+}
+
+/** What a work file is called: its first heading, else its name. */
+export function fileTitle(file: { path: string; title: string | null }): string {
+  return file.title ?? workTitle(file.path);
 }
 
 export function initials(name: string): string {
@@ -72,6 +77,19 @@ export function ingestLabel(s: IngestStatus): { text: string; tone: Tone; runnin
 
 export function isRunning(s: IngestStatus | null): boolean {
   return s !== null && (s.state === "queued" || s.state === "running");
+}
+
+/** A quote as people read it: a sheet's row ("| a | b |") with its cells apart, not its pipes. */
+export function readable(quote: string): string {
+  const q = quote.trim();
+  if (!q.startsWith("|")) return q;
+  return q
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim())
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** Text as a quote is compared: case and runs of whitespace do not count. */

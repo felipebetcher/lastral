@@ -13,14 +13,17 @@ type Row = { id: number; doc: number; path: string; titlePath: string[]; quote: 
 
 export async function evidenceOf(db: Sql, org: string, person: number, ids: number[], opts: { view?: boolean } = {}): Promise<Evidence[]> {
   if (!ids.length) return [];
-  const rows = await db<Row[]>`
+  const [rows, nodes] = await Promise.all([
+    db<Row[]>`
     select e.id, e.doc, n.path, e.title_path as "titlePath", e.quote, e.pages, e.boxes, e.exact, e.hash,
       v.ext, v.mime, t.page_images as "pageImages"
     from evidence e join node n on n.id = e.doc
     left join lateral (select ext, mime from doc_version where node = e.doc and hash = e.hash order by n desc limit 1) v on true
     left join transcription t on t.hash = e.hash
-    where e.id = any(${ids}) order by e.id`;
-  const visible = new Set((await visibleNodes(db, person)).map((n) => n.id));
+    where e.id = any(${ids}) order by e.id`,
+    visibleNodes(db, person),
+  ]);
+  const visible = new Set(nodes.map((n) => n.id));
   const out: Evidence[] = [];
   for (const r of rows) {
     const id = `E${r.id}`;

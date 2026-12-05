@@ -1,9 +1,10 @@
 // What changed between two versions of a work file: review tables compared cell by cell (rows
 // matched by their first cell), the rest word by word.
 import { diffWords } from "diff";
-import { Fragment } from "react";
+import { Fragment, useMemo } from "react";
 import { norm } from "./format.ts";
-import { Markdown } from "./Markdown.tsx";
+import { CitesContext, Markdown } from "./Markdown.tsx";
+import { citesOf } from "./markdown.ts";
 
 type Table = { head: string[]; rows: string[][] };
 type Part = { kind: "text"; text: string } | { kind: "table"; table: Table };
@@ -37,7 +38,17 @@ export function parts(md: string): Part[] {
   return out;
 }
 
+/** The differences, citations numbered as the newer version numbers them. */
 export function DiffView({ before, after }: { before: string; after: string }) {
+  const cites = useMemo(() => citesOf(after), [after]);
+  return (
+    <CitesContext.Provider value={cites}>
+      <Changes before={before} after={after} />
+    </CitesContext.Provider>
+  );
+}
+
+function Changes({ before, after }: { before: string; after: string }) {
   const a = parts(before);
   const b = parts(after);
   const tablesA = a.filter((p) => p.kind === "table");
