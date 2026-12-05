@@ -58,7 +58,8 @@ md.renderer.rules.glis_ref = (tokens, idx, _options, env) => {
   const label = (ref.kind === "work" && (env?.workTitle as ((path: string) => string | null) | undefined)?.(ref.target)) || refLabel(ref);
   const file = ref.target.split("/").findLast((p) => /\.[a-z0-9]{2,5}$/i.test(p)) ?? "";
   const icon = ref.kind === "work" ? "table" : file ? iconOf({ kind: "document", name: file }) : "folder";
-  return `<button type="button" class="mention" data-ref="${esc(`${ref.kind}/${ref.target}`)}" title="${esc(ref.target)}">${iconHtml(icon)}${esc(label)}</button>`;
+  // A link, not a button: a button never breaks across lines, so a long name would jump to its own.
+  return `<a class="mention" href="#" data-ref="${esc(`${ref.kind}/${ref.target}`)}" title="${esc(ref.target)}">${iconHtml(icon)}${esc(label)}</a>`;
 };
 
 md.renderer.rules.table_open = () => '<div class="table-scroll"><table class="md-table">';

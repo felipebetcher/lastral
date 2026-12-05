@@ -335,12 +335,18 @@ React 19, served by Bun's HTML import (`web/index.html`), one stylesheet (`web/s
 structure for browsing the library, claude.ai's for the conversation and its work, glis's own colours
 (warm near-white ground, ink text and primary action, greys, the highlighter for verified quotes).
 Minimal: the sidebar, the screen and the pane share one ground, parted by
-1px hairlines; no cards or shadows on the page, a shadow only on what floats (menus, the source card
+1px hairlines, each vertical one dragged to resize (the sidebar's width and each pane's share
+remembered); a matter and a pane open with a head of one height (the title at the chrome's size,
+its tools) over a hairline, level with the sidebar's first row, while the knowledge base and people
+open with their title, large; no cards or shadows on the page, a shadow only on what floats (menus, the source card
 on hover, dialogs, toasts); white only where something is typed. Every colour, size, radius and space is a
 token of `web/style.css` named by its role (Radix's scale: ground, fill at rest, chosen; hairline;
 three inks): five text sizes (tiny, meta for the app's chrome, body for reading, title, big), three
 weights, radii derived by nesting, a 4px spacing grid. A hover is one veil over the thing's own
-fill, on the innermost thing under the pointer only, so hovers never add up.
+fill, and veils stack: a tool under the pointer darkens over its row, which darkens too. Keyboard
+focus is a ring outside the focused thing; a text field shows it on its frame (the box, the composer).
+A name or title in the chrome stays on one line and fades out at the end when it does not fit, never
+an ellipsis; prose wraps, links in it with it.
 pt-BR throughout; labels of two or three words, no explanatory subtitles. The screens speak of
 documents, results and sources, never of the platform's mechanics: no versions, revisions, Markdown,
 work paths, task ids or input steps. Routes are English hashes:
@@ -359,8 +365,9 @@ work paths, task ids or input steps. Routes are English hashes:
   Signing out (or a lost session) drops the stored view. A tab hidden for a minute lets go of
   `/api/live` and takes it again when shown (HTTP/1.1 allows six connections per server).
 - **Login.**
-- **Sidebar:** the organisation; "Novo assunto"; "Base de conhecimento"; the person's matters
-  (newest first, a dot while the agent works); "Pessoas" for admins; the person, with "Sair".
+- **Sidebar:** the organisation; "Base de conhecimento" (a dot while documents are prepared) and
+  "Novo assunto"; apart, without a heading, the person's matters (newest first, a dot while the
+  agent works); "Pessoas" for admins; the person, with "Sair".
 - **Base de conhecimento:** one tree over the whole screen, folders and documents opened by
   chevrons (an email's attachments under it), what is open remembered. The first row, "Novo", sends
   files or adds a folder at the top; a folder's hover "+" adds inside it; every row's hover "…" has

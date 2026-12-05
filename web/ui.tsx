@@ -1,6 +1,7 @@
-// The small parts the screens share: a dialog, a menu behind a button, the split that opens a pane
-// beside a screen (resizable, its width remembered), the pane's head, and Escape handling.
-import { useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from "react";
+// The small parts the screens share: a dialog, a menu behind a button, a screen's head, the split
+// that opens a pane beside a screen (resizable, its width remembered), the pane's head, the edge
+// that resizes, and Escape handling.
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons.tsx";
 
 export function Dialog({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
@@ -154,6 +155,41 @@ export function Status({ text, tone, pulse = false }: { text: string; tone: "neu
   );
 }
 
+/** The head of a screen: its title and its tools, a hairline under it, level with the pane's head. */
+export function Topbar({ title, children }: { title: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="topbar">
+      <h1 className="topbar-title">{title}</h1>
+      {children}
+    </header>
+  );
+}
+
+/**
+ * An edge dragged to resize what it borders, as the sidebar and panes of Notion and Linear are.
+ * `onMove` gets the pointer's x, and `done` on the release, to remember the size there: the last
+ * move may not have rendered yet.
+ */
+export function Resizer({ onMove }: { onMove(x: number, done: boolean): void }) {
+  const [dragging, setDragging] = useState(false);
+  return (
+    <div
+      className={`resizer${dragging ? " dragging" : ""}`}
+      onPointerDown={(e) => {
+        // No text selection while dragging across the screen.
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragging(true);
+      }}
+      onPointerMove={(e) => dragging && onMove(e.clientX, false)}
+      onPointerUp={(e) => {
+        setDragging(false);
+        onMove(e.clientX, true);
+      }}
+    />
+  );
+}
+
 /**
  * A screen with a pane open beside it, as Notion opens a page from a list and claude.ai an artifact
  * from the conversation: the screen keeps working on the left. The pane's share of the width is
@@ -162,29 +198,19 @@ export function Status({ text, tone, pulse = false }: { text: string; tone: "neu
 export function Split({ main, pane, remember }: { main: ReactNode; pane: ReactNode | null; remember: string }) {
   const key = `glis.pane.${remember}`;
   const [share, setShare] = useState(() => Number(localStorage.getItem(key)) || 0.5);
-  const [dragging, setDragging] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const move = (e: PointerEvent) => {
-    if (!dragging || !box.current) return;
-    const r = box.current.getBoundingClientRect();
-    setShare(Math.min(0.72, Math.max(0.3, (r.right - e.clientX) / r.width)));
-  };
   return (
-    <div className="split" ref={box} onPointerMove={move}>
+    <div className="split" ref={box}>
       <div className="split-main">{main}</div>
       {pane && (
         <aside className="split-pane" style={{ width: `calc(${share * 100}% - 8px)` }}>
-          <div
-            className={`resizer${dragging ? " dragging" : ""}`}
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setDragging(true);
+          <Resizer
+            onMove={(x, done) => {
+              const r = box.current!.getBoundingClientRect();
+              const next = Math.min(0.72, Math.max(0.3, (r.right - x) / r.width));
+              setShare(next);
+              if (done) localStorage.setItem(key, String(next));
             }}
-            onPointerUp={() => {
-              setDragging(false);
-              localStorage.setItem(key, String(share));
-            }}
-            onPointerMove={move}
           />
           {pane}
         </aside>

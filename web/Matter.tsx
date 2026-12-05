@@ -9,7 +9,7 @@ import { Icon, iconOf, type IconName } from "./icons.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { go, href } from "./router.ts";
 import { snapshot, updateMatter, upsertMatter, useStore, type MatterLive } from "./store.ts";
-import { Split } from "./ui.tsx";
+import { Split, Topbar } from "./ui.tsx";
 import { OriginalPane } from "./Viewer.tsx";
 import { ResultPane } from "./Work.tsx";
 
@@ -177,11 +177,7 @@ export function MatterScreen({ id }: { id: number }) {
           remember="matter"
           main={
             <>
-              <header className="topbar">
-                <div className="topbar-title">
-                  <span>{state.matter.title || "Novo assunto"}</span>
-                </div>
-              </header>
+              <Topbar title={state.matter.title || "Novo assunto"} />
               <Conversation live={live} onSend={send} current={top} />
             </>
           }
@@ -461,7 +457,7 @@ export function NewMatter() {
           {examples.map((e) => (
             <button key={e} className="suggestion" onClick={() => setDraft(e)}>
               <Icon name="chat" size={16} />
-              {e}
+              <span>{e}</span>
             </button>
           ))}
         </div>
