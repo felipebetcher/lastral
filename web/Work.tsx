@@ -18,6 +18,8 @@ export function ResultPane({ matterId, file, onClose, onSend }: { matterId: numb
   const content = versions?.at(-1)?.content ?? null;
   const behind = !versions || versions.at(-1)!.n < file.rev;
   const [updating, setUpdating] = useState(false);
+  // The request is sent long before the agent rewrites the file: one click until a new revision lands.
+  useEffect(() => setUpdating(false), [file.rev]);
 
   useEffect(() => {
     if (!behind) return;
@@ -40,8 +42,7 @@ export function ResultPane({ matterId, file, onClose, onSend }: { matterId: numb
             disabled={updating}
             onClick={async () => {
               setUpdating(true);
-              await onSend(`Atualize [[work/${file.path}]]: ${file.stale!.reason}`).catch(() => {});
-              setUpdating(false);
+              await onSend(`Atualize [[work/${file.path}]]: ${file.stale!.reason}`).catch(() => setUpdating(false));
             }}
           >
             <Icon name="refresh" size={14} />
