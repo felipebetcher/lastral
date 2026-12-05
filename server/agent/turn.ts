@@ -169,7 +169,7 @@ async function turn(a: AgentRef, person: number, inbound: Inbound[], l: Live) {
     await finishTurn(db, turnId, "failed", error, scopes, usage);
     if (!a.task) {
       await send({ kind: "turn", turn: turnId, state: "failed", error });
-      const message = await addMessage(db, { matter: a.matter, role: "notice", text: "O agente parou antes de terminar. Envie uma mensagem para ele continuar.", author: null, turn: turnId });
+      const message = await addMessage(db, { matter: a.matter, role: "notice", text: "O Astor parou antes de terminar. Envie uma mensagem para ele continuar.", author: null, turn: turnId });
       await send({ kind: "message", message });
     } else if (!l.abort.signal.aborted) {
       await db`update task set report = coalesce(report, '{}'::jsonb) || ${db.json({ error } as never)} where id = ${a.task.id}`;

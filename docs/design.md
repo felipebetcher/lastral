@@ -17,6 +17,7 @@ supports each finding). This file is the contract every part of the code follows
 | matter | A conversation with its own workspace, results and tasks | Consulta |
 | work file | A Markdown file in a matter's workspace. Agent path root `work/` | Arquivo de trabalho |
 | result | A work file some message mentions | Resultado |
+| agent | The research assistant that works in a matter; its prompt holds what it serves, the order of its priorities and the lines it never crosses | Astor |
 | task | A subagent running inside a matter, with its own folder `work/tasks/T<n> <title>/` | Tarefa |
 | evidence | A quote verified to exist literally in a section, id `E<n>` | Evidência / Fonte |
 

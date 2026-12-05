@@ -295,7 +295,7 @@ function Conversation({ live, onSend, current }: { live: MatterLive; onSend(text
           {activeTasks.length > 0 && <Tasks tasks={activeTasks} />}
         </div>
       </div>
-      <Composer onSend={onSend} placeholder={running ? "Orientar o agente…" : "Responder…"} />
+      <Composer onSend={onSend} placeholder={running ? "Orientar o Astor…" : "Responder…"} />
     </>
   );
 }

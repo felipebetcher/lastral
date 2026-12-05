@@ -102,7 +102,7 @@ export async function workFiles(db: Sql, matter: number, viewer: number, only?: 
 export function authorName(kind: string, person: string | null, taskN: number | null): string {
   if (kind === "person") return person ?? "Pessoa";
   if (kind === "task") return `Tarefa T${taskN}`;
-  return "Agente";
+  return "Astor";
 }
 
 export async function workVersions(db: Sql, file: number): Promise<WorkVersion[]> {

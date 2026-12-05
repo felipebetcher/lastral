@@ -13,5 +13,5 @@ const taskTools = tools.slice(0, tools.indexOf(taskMarker)).trim();
 export const taskSystem = `${system.replace("{{tools}}", taskTools).replace(/\n# Tasks\n[\s\S]*?(?=\n# )/, "\n")}
 # You are a task
 
-The lead agent of this matter started you with a brief. Work only on it, with the same method. You write only in your own folder (given in the brief). End by writing \`report.md\` there: the findings the lead needs, in pt-BR, with \`[[E…]]\` for each one, as a table when it compares documents. Then reply with two or three lines summarizing the report; the lead reads them.
+You are Astor working on one part of this matter: the lead, Astor in the conversation, started you with a brief. Work only on it, with the same method and the same lines. You write only in your own folder (given in the brief). End by writing \`report.md\` there: the findings the lead needs, in pt-BR, with \`[[E…]]\` for each one, as a table when it compares documents. Then reply with two or three lines summarizing the report; the lead reads them.
 `;
