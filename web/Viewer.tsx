@@ -2,45 +2,52 @@
 // the quote marked, a sheet with its row marked, an email's headers and body, a note rendered. Opened
 // at an evidence, its quote stays above the original, which scrolls to it.
 import { renderAsync } from "docx-preview";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, fileUrl, message, type Evidence, type View } from "./api.ts";
-import { useApp, type PaneTarget } from "./context.tsx";
+import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { fileUrl, message, type Evidence, type View } from "./api.ts";
+import { MatterContext, useApp, type PaneTarget } from "./context.tsx";
 import { ago, displayName, norm, readable } from "./format.ts";
 import { Icon, iconOf } from "./icons.tsx";
-import { loadEvidence, Markdown, pagesLabel, whereOf } from "./Markdown.tsx";
+import { Markdown, pagesLabel, whereOf } from "./Markdown.tsx";
+import { loadEvidence, loadView, useStore, viewKey } from "./store.ts";
 import { PaneHead } from "./ui.tsx";
 
 type Loaded = { view: View | null; evidence: Evidence | null; title: string; where: string; quote: string | null };
 
 export function OriginalPane({ target, onClose, onBack, onOpen }: { target: { kind: "node"; id: number } | { kind: "evidence"; id: string }; onClose(): void; onBack?: () => void; onOpen(t: PaneTarget): void }) {
   const app = useApp();
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const matter = useContext(MatterContext);
+  const nodeId = target.kind === "node" ? target.id : null;
+  const evidenceId = target.kind === "evidence" ? target.id : null;
+  // What the store already holds shows at once; only what was never seen is asked for.
+  const key = useStore(() => (nodeId === null ? null : viewKey(nodeId)));
+  const keptView = useStore((d) => (key ? d.views[key] : undefined));
+  const storedEvidence = useStore((d) => (evidenceId ? d.evidence[evidenceId] : undefined));
+  // A matter's own evidence came with its latest state, so it goes first.
+  const keptEvidence = (evidenceId ? matter?.evidence(evidenceId) : undefined) ?? storedEvidence;
+  const [asked, setAsked] = useState<View | Evidence | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setLoaded(null);
-    setError(null);
-    if (target.kind === "evidence") {
-      loadEvidence(target.id).then(
-        (ev) => {
-          const { doc, section } = whereOf(ev, app.nodes);
-          setLoaded({ view: ev.view, evidence: ev, title: doc, where: section, quote: ev.quote });
-        },
-        (err) => setError(message(err)),
-      );
-    } else {
-      const node = app.nodes?.find((n) => n.id === target.id);
-      api<View>(`/library/nodes/${target.id}/view`).then(
-        (view) => {
-          const v = node?.version;
-          const where = [node?.path.split("/").slice(0, -1).join(" / "), v && ago(v.createdAt), v?.createdBy].filter(Boolean).join(" · ");
-          setLoaded({ view, evidence: null, title: node?.name ?? "Documento", where, quote: null });
-        },
-        (err) => setError(message(err)),
-      );
+    if (evidenceId !== null) {
+      if (!keptEvidence) loadEvidence(evidenceId).then(setAsked, (err) => setError(message(err)));
+    } else if (!keptView) loadView(nodeId!).then(setAsked, (err) => setError(message(err)));
+    // Asked again when the document's version (or the end of its input) gives it a new key.
+  }, [nodeId, evidenceId, key]);
+
+  let loaded: Loaded | null = null;
+  if (evidenceId !== null) {
+    const ev = keptEvidence ?? (asked as Evidence | null);
+    if (ev) {
+      const { doc, section } = whereOf(ev, app.nodes);
+      loaded = { view: ev.view, evidence: ev, title: doc, where: section, quote: ev.quote };
     }
-    // Not on `app.nodes`: the library polls, and the pane keeps what it opened.
-  }, [target.kind, target.id]);
+  } else {
+    const view = keptView ?? (asked as View | null);
+    const node = app.nodes?.find((n) => n.id === nodeId);
+    const v = node?.version;
+    const where = [node?.path.split("/").slice(0, -1).join(" / "), v && ago(v.createdAt), v?.createdBy].filter(Boolean).join(" · ");
+    if (view) loaded = { view, evidence: null, title: node?.name ?? "Documento", where, quote: null };
+  }
 
   const ev = loaded?.evidence ?? null;
   const denied = ev !== null && !ev.readable;

@@ -2,6 +2,7 @@
 import { Hono } from "hono";
 import type { Person } from "./api-types.ts";
 import { createPerson, forgetSessions } from "./auth.ts";
+import { changed } from "./bus.ts";
 import type { AppEnv } from "./context.ts";
 import { sql } from "./db.ts";
 
@@ -24,6 +25,7 @@ export const admin = new Hono<AppEnv>()
       where id = ${id} returning id, name, email, is_admin as "isAdmin"`;
     if (!person) return c.json({ error: "Pessoa não encontrada." }, 404);
     forgetSessions(c.get("org"), id);
+    changed(c.get("org"), "me");
     if (body.password) {
       await sql()`update public.login set password_hash = ${await Bun.password.hash(body.password)} where email = ${person.email}`;
     }

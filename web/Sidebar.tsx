@@ -5,13 +5,14 @@ import { useApp } from "./context.tsx";
 import { initials } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { href, type Route } from "./router.ts";
+import { signOut } from "./store.ts";
 import { MenuButton } from "./ui.tsx";
 
-export function Sidebar({ route, matters, onSignOut }: { route: Route; matters: MatterItem[] | null; onSignOut(): void }) {
+export function Sidebar({ route, matters }: { route: Route; matters: MatterItem[] | null }) {
   const app = useApp();
-  const signOut = async () => {
+  const leave = async () => {
     await api("/logout", { method: "POST" }).catch(() => {});
-    onSignOut();
+    signOut();
   };
   const sorted = [...(matters ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
@@ -59,7 +60,7 @@ export function Sidebar({ route, matters, onSignOut }: { route: Route; matters: 
               <span className="side-row-text">{app.person.name}</span>
             </>
           }
-          items={[{ label: "Sair", icon: "logout", onSelect: signOut }]}
+          items={[{ label: "Sair", icon: "logout", onSelect: leave }]}
         />
       </div>
     </nav>

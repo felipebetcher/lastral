@@ -1,6 +1,7 @@
 // The library API: folders, documents, versions, notes, grants and the viewer's data.
 import { Hono } from "hono";
 import type { Grant, IngestStatus, Level, LibraryNode, Person, View } from "../api-types.ts";
+import { changed } from "../bus.ts";
 import type { AppEnv } from "../context.ts";
 import type { Sql } from "../db.ts";
 import { emailView } from "../ingest/engines/eml.ts";
@@ -57,6 +58,11 @@ async function describe(db: Sql, nodes: Visible[]): Promise<LibraryNode[]> {
   });
 }
 
+/** The whole library as the person sees it. */
+export async function libraryOf(db: Sql, person: number): Promise<LibraryNode[]> {
+  return describe(db, await visibleNodes(db, person));
+}
+
 async function nodeFor(db: Sql, person: number, id: number): Promise<LibraryNode> {
   const all = await visibleNodes(db, person);
   const found = all.find((n) => n.id === id);
@@ -96,10 +102,12 @@ export const library = new Hono<AppEnv>()
     if (err instanceof LibraryError) return c.json({ error: err.message }, err.status);
     throw err;
   })
-  .get("/", async (c) => {
-    const db = c.get("db");
-    return c.json({ nodes: await describe(db, await visibleNodes(db, c.get("person").id)) });
+  // Whatever a write changes reaches the screens through /api/live.
+  .use(async (c, next) => {
+    await next();
+    if (c.req.method !== "GET" && c.res.ok) changed(c.get("org"), "library");
   })
+  .get("/", async (c) => c.json({ nodes: await libraryOf(c.get("db"), c.get("person").id) }))
   .post("/folders", async (c) => {
     const db = c.get("db");
     const person = c.get("person").id;

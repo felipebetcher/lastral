@@ -1,6 +1,7 @@
 // Layer 1 → 2 → 3 for one document version: translate the original with its engine (once per
 // hash), store the parts and the transcription, then rebuild the document's index. An email's
 // attachments become child documents, each with its own job.
+import { changed } from "../bus.ts";
 import type { Sql } from "../db.ts";
 import { addDocument } from "../library/ops.ts";
 import { get, getText, keys, put } from "../s3.ts";
@@ -18,6 +19,7 @@ export async function runJob(db: Sql, org: string, job: Job) {
   if (!v) throw new Error("Versão não encontrada.");
   const progress = async (step: string, detail?: string) => {
     await db`update ingest_job set step = ${step}, detail = ${detail ?? null}, updated_at = now(), locked_at = now() where id = ${job.id}`;
+    changed(org, "library");
   };
 
   const markdown = (await transcriptionOf(db, v.hash)) ?? (await translate(db, org, v, progress));
@@ -34,6 +36,7 @@ export async function runJob(db: Sql, org: string, job: Job) {
     });
   }
   await db`update ingest_job set state = 'done', step = 'done', detail = null, error = null, updated_at = now() where id = ${job.id}`;
+  changed(org, "library");
 
   async function transcriptionOf(db: Sql, hash: string): Promise<string | null> {
     const [t] = await db<{ markdownKey: string }[]>`select markdown_key as "markdownKey" from transcription where hash = ${hash}`;

@@ -6,17 +6,21 @@ import { useApp } from "./context.tsx";
 import { ago, fileTitle, when } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { putVersions, useStore } from "./store.ts";
 import { PaneHead } from "./ui.tsx";
 
 export function ResultPane({ matterId, file, onClose, onSend }: { matterId: number; file: WorkFile; onClose(): void; onSend(text: string): Promise<void> }) {
   const app = useApp();
-  const [content, setContent] = useState<string | null>(null);
+  // Kept per file: a result seen before opens at once; a newer one is asked for while the kept one shows.
+  const versions = useStore((d) => d.versions[file.id]) ?? null;
+  const content = versions?.at(-1)?.content ?? null;
+  const behind = !versions || versions.at(-1)!.n < file.rev;
   const [updating, setUpdating] = useState(false);
 
-  // Asked again whenever the file gets a new version; the newest is what the person reads.
   useEffect(() => {
+    if (!behind) return;
     api<{ versions: WorkVersion[] }>(`/matters/${matterId}/files/${file.id}/versions`).then(
-      (r) => setContent(r.versions.reduce<WorkVersion | null>((a, v) => (!a || v.n > a.n ? v : a), null)?.content ?? ""),
+      (r) => putVersions(file.id, r.versions),
       (err) => app.notify(message(err), "danger"),
     );
   }, [matterId, file.id, file.rev]);

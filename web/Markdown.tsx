@@ -2,25 +2,13 @@
 // citation opens the original at its quote (its source shows on hover, a scan's passage cropped from
 // the page), a document link the document, a result link the result.
 import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { api, fileUrl, type Box, type Evidence, type LibraryNode } from "./api.ts";
+import { fileUrl, type Box, type Evidence, type LibraryNode } from "./api.ts";
 import { MatterContext, nodeOfPath, useApp, usePane } from "./context.tsx";
 import { baseName, displayName, readable } from "./format.ts";
 import { Icon, iconOf } from "./icons.tsx";
 import { parseRef, renderInline, renderMarkdown } from "./markdown.ts";
 import { go } from "./router.ts";
-
-const fetched = new Map<string, Promise<Evidence>>();
-
-/** An evidence by id, with what the viewer needs to show it, asked once of the API. */
-export function loadEvidence(id: string): Promise<Evidence> {
-  let p = fetched.get(id);
-  if (!p) {
-    p = api<Evidence>(`/evidence/${encodeURIComponent(id)}`);
-    p.catch(() => fetched.delete(id));
-    fetched.set(id, p);
-  }
-  return p;
-}
+import { loadEvidence } from "./store.ts";
 
 type Hover = { x: number; y: number; below: boolean; id: string; evidence: Evidence | null };
 
@@ -71,7 +59,8 @@ export function Markdown({ text, inline = false, className = "" }: { text: strin
     const r = el.getBoundingClientRect();
     const below = r.top < 360;
     setHover({ x: Math.max(8, Math.min(r.left - 24, window.innerWidth - 400)), y: below ? r.bottom + 6 : r.top - 6, below, id, evidence: null });
-    loadEvidence(id).then(
+    const known = matter?.evidence(id);
+    (known ? Promise.resolve(known) : loadEvidence(id)).then(
       (ev) => setHover((h) => (h && h.id === id ? { ...h, evidence: ev } : h)),
       () => {},
     );

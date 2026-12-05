@@ -249,6 +249,7 @@ POST /api/login                    { email, password } → { person, org }   (se
 POST /api/logout
 GET  /api/me                       → { person: Person, org: { slug, name } }
 GET  /api/health                   → { db: true, s3: true }
+GET  /api/live                     SSE of LiveEvent: the person's view (see below)
 
 GET  /api/library                  → { nodes: LibraryNode[] }   every node the person can read, flat
 POST /api/library/folders          { parent: id|null, name } → LibraryNode
@@ -274,6 +275,16 @@ GET  /api/admin/people             → { people: Person[] }                     
 POST /api/admin/people             { name, email, password, isAdmin } → Person
 PATCH /api/admin/people/:id        { name?, password?, isAdmin? } → Person
 ```
+
+**`/api/live`** is the one stream a tab keeps open. On connect it sends three events, the whole of
+each part of the person's view: `me` (person and org), `library` (every node they can read, as
+`GET /api/library`) and `matters` (as `GET /api/matters`). Afterwards, whenever a part changes, it
+sends that part again, whole, and it replaces what the screen had. Changes are told in process by the
+write paths (`server/bus.ts`: library routes, the input worker and pipeline, matter routes, the
+agent's turns, admin edits), coalesced per org for 150 ms, then recomputed per connected person, since
+grants make each library different; a part equal to the last one sent is not sent. No ids: a
+reconnect starts over with the three parts. The deploy runs one process, so the bus sees every write;
+two servers on one database (local development) do not see each other's.
 
 Types (`server/api-types.ts` is the source of truth; the web app imports it):
 
@@ -312,6 +323,10 @@ type MatterEvent =
   | { kind: "task"; task: Task }
   | { kind: "evidence"; evidence: Evidence }
   | { kind: "delta"; turn: number; text: string };   // streaming text of the agent's message
+type LiveEvent =
+  | { kind: "me"; person: Person; org: { slug: string; name: string } }
+  | { kind: "library"; nodes: LibraryNode[] }
+  | { kind: "matters"; matters: MatterItem[] };
 ```
 
 ## 10. The web app
@@ -331,6 +346,18 @@ documents, results and sources, never of the platform's mechanics: no versions, 
 work paths, task ids or input steps. Routes are English hashes:
 `#/library`, `#/library/<id>`, `#/matters/<id>`, `#/matters/new` (the default), `#/people`.
 
+- **Store** (`web/store.ts`): the person's view, in memory and in IndexedDB under `<org>:<person>`:
+  who they are, the library, the matter list, each opened matter's `MatterState`, and the document
+  views (by node id and version hash, kept once the document's input ended), work file versions (by
+  file, the file's `rev` telling when more exist) and evidence (immutable) already seen. Screens read
+  it with `useSyncExternalStore`; what it holds renders at once, and only a first-ever read waits
+  ("Carregando…"). A reload renders from IndexedDB before the network answers. `/api/live` keeps the
+  person, library and matter list current; an open matter is refreshed from `GET /api/matters/:id`
+  under the stored state, then its event stream resumes with `?after=<lastEvent>` (only events newer
+  than that state open a result beside the conversation). Writes stay plain API calls: their answer
+  goes into the store at once and the rest arrives through the streams, with no reloads or polling.
+  Signing out (or a lost session) drops the stored view. A tab hidden for a minute lets go of
+  `/api/live` and takes it again when shown (HTTP/1.1 allows six connections per server).
 - **Login.**
 - **Sidebar:** the organisation; "Novo assunto"; "Base de conhecimento"; the person's matters
   (newest first, a dot while the agent works); "Pessoas" for admins; the person, with "Sair".

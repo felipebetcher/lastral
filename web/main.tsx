@@ -1,49 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Admin } from "./Admin.tsx";
-import { api, SIGNED_OUT, type LibraryNode, type MatterItem, type Person } from "./api.ts";
 import { AppContext, type App } from "./context.tsx";
 import { Library } from "./Library.tsx";
 import { Login } from "./Login.tsx";
 import { MatterScreen, NewMatter } from "./Matter.tsx";
 import { useRoute } from "./router.ts";
 import { Sidebar } from "./Sidebar.tsx";
-
-type Me = { person: Person; org: { slug: string; name: string } };
+import { boot, signIn, useStore, type Me } from "./store.ts";
 
 function Root() {
-  const [me, setMe] = useState<Me | null | undefined>(undefined);
-  useEffect(() => {
-    api<Me>("/me").then(setMe, () => setMe(null));
-    const out = () => setMe(null);
-    window.addEventListener(SIGNED_OUT, out);
-    return () => window.removeEventListener(SIGNED_OUT, out);
-  }, []);
-  if (me === undefined) return null;
-  if (me === null) return <Login onSignedIn={setMe} />;
-  return <Signed me={me} onSignOut={() => setMe(null)} />;
+  const status = useStore((d) => d.status);
+  const me = useStore((d) => d.me);
+  if (status === "booting") return null;
+  if (status === "signed-out" || !me) return <Login onSignedIn={signIn} />;
+  return <Signed me={me} />;
 }
 
-function Signed({ me, onSignOut }: { me: Me; onSignOut(): void }) {
+function Signed({ me }: { me: Me }) {
   const route = useRoute();
-  const [nodes, setNodes] = useState<LibraryNode[] | null>(null);
-  const [matters, setMatters] = useState<MatterItem[] | null>(null);
+  const nodes = useStore((d) => d.nodes);
+  const matters = useStore((d) => d.matters);
   const [toast, setToast] = useState<{ text: string; tone: "neutral" | "danger"; at: number } | null>(null);
-
-  const reloadLibrary = useCallback(async () => {
-    const { nodes } = await api<{ nodes: LibraryNode[] }>("/library");
-    setNodes(nodes);
-    return nodes;
-  }, []);
-  const reloadMatters = useCallback(async () => {
-    const { matters } = await api<{ matters: MatterItem[] }>("/matters");
-    setMatters(matters);
-  }, []);
-
-  useEffect(() => {
-    reloadLibrary().catch(() => setNodes([]));
-    reloadMatters().catch(() => setMatters([]));
-  }, [reloadLibrary, reloadMatters]);
 
   useEffect(() => {
     if (!toast) return;
@@ -56,20 +34,19 @@ function Signed({ me, onSignOut }: { me: Me; onSignOut(): void }) {
       person: me.person,
       org: me.org,
       nodes,
-      reloadLibrary,
       notify: (text, tone = "neutral") => setToast({ text, tone, at: Date.now() }),
     }),
-    [me, nodes, reloadLibrary],
+    [me, nodes],
   );
 
   return (
     <AppContext.Provider value={app}>
       <div className="app">
-        <Sidebar route={route} matters={matters} onSignOut={onSignOut} />
+        <Sidebar route={route} matters={matters} />
         <main className="main">
           {route.screen === "library" && <Library open={route.open} />}
-          {route.screen === "matter" && <MatterScreen key={route.id} id={route.id} onChanged={reloadMatters} />}
-          {route.screen === "new-matter" && <NewMatter onCreated={reloadMatters} />}
+          {route.screen === "matter" && <MatterScreen key={route.id} id={route.id} />}
+          {route.screen === "new-matter" && <NewMatter />}
           {route.screen === "people" && (me.person.isAdmin ? <Admin /> : <p className="empty page-inner">Só administradores veem esta tela.</p>)}
         </main>
       </div>
@@ -82,4 +59,5 @@ function Signed({ me, onSignOut }: { me: Me; onSignOut(): void }) {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Root />);
+// The saved view is read before the first render, so a reload shows it before the network answers.
+void boot().finally(() => createRoot(document.getElementById("root")!).render(<Root />));

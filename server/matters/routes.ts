@@ -2,33 +2,26 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { deliver } from "../agent/turn.ts";
-import type { MatterEvent, MatterItem } from "../api-types.ts";
+import type { MatterEvent } from "../api-types.ts";
+import { changed } from "../bus.ts";
 import type { AppEnv } from "../context.ts";
 import { dbOf } from "../db.ts";
 import { visibleNodes } from "../library/access.ts";
 import { emit, subscribe, watched } from "./events.ts";
-import { addMessage, matterFor, matterItem, matterState } from "./state.ts";
+import { addMessage, matterFor, matterItem, matterList, matterState } from "./state.ts";
 import { workFiles, workVersions } from "./work.ts";
 
 const defaultTitle = "Novo assunto";
 const heartbeatMs = 15_000;
 
 export const matters = new Hono<AppEnv>()
-  .get("/", async (c) => {
-    const db = c.get("db");
-    const person = c.get("person").id;
-    const rows = await db<{ id: number; title: string; owner: number; updatedAt: Date }[]>`
-      select id, title, owner, updated_at as "updatedAt" from matter
-      where owner = ${person} or exists (select 1 from matter_share s where s.matter = matter.id and s.person = ${person})
-      order by updated_at desc`;
-    const items: MatterItem[] = rows.map((m) => matterItem(c.get("org"), m));
-    return c.json({ matters: items });
-  })
+  .get("/", async (c) => c.json({ matters: await matterList(c.get("db"), c.get("org"), c.get("person").id) }))
   .post("/", async (c) => {
     const body = await c.req.json<{ title?: string }>().catch(() => ({}) as { title?: string });
     const title = body.title?.trim() || defaultTitle;
     const [m] = await c.get("db")<{ id: number; title: string; owner: number; updatedAt: Date }[]>`
       insert into matter (title, owner) values (${title}, ${c.get("person").id}) returning id, title, owner, updated_at as "updatedAt"`;
+    changed(c.get("org"), "matters");
     return c.json(matterItem(c.get("org"), m!));
   })
   .get("/:id", async (c) => {
@@ -49,6 +42,7 @@ export const matters = new Hono<AppEnv>()
       const title = text.trim().replace(/\s+/g, " ").slice(0, 80);
       await db`update matter set title = ${title} where id = ${m.id} and title = ${defaultTitle}`;
     }
+    changed(c.get("org"), "matters");
     deliver({ org: c.get("org"), matter: m.id, task: null }, person.id, { text: m.owner === person.id ? text.trim() : `Message from ${person.name}:\n\n${text.trim()}` });
     return c.json({ message });
   })
@@ -116,6 +110,7 @@ export const matters = new Hono<AppEnv>()
     const missing = sources.filter((s) => !readable.has(s.doc)).map((s) => `library/${s.path}`);
     if (missing.length) return c.json({ error: "A pessoa não tem acesso a todos os documentos lidos neste assunto.", missing }, 409);
     if (to.id !== m.owner) await db`insert into matter_share (matter, person) values (${m.id}, ${to.id}) on conflict do nothing`;
+    changed(c.get("org"), "matters");
     return c.json({ ok: true });
   });
 

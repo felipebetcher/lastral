@@ -7,8 +7,8 @@ import type { Evidence, LibraryNode, Person } from "./api.ts";
 export type App = {
   person: Person;
   org: { slug: string; name: string };
+  /** The library as the person sees it, kept current by the store; null until it first arrives. */
   nodes: LibraryNode[] | null;
-  reloadLibrary(): Promise<LibraryNode[]>;
   notify(text: string, tone?: "neutral" | "danger"): void;
 };
 

@@ -11,6 +11,7 @@ import { env } from "./env.ts";
 import { startWorker } from "./ingest/worker.ts";
 import { files } from "./library/files.ts";
 import { library } from "./library/routes.ts";
+import { live } from "./live.ts";
 import { evidence } from "./matters/evidence.ts";
 import { matters } from "./matters/routes.ts";
 import { migrate } from "./migrate.ts";
@@ -25,11 +26,12 @@ api.get("/health", async (c) => {
 });
 
 api.route("/", auth);
-for (const prefix of ["/library", "/files", "/matters", "/evidence", "/admin"]) {
+for (const prefix of ["/live", "/library", "/files", "/matters", "/evidence", "/admin"]) {
   api.use(prefix, requireSession);
   api.use(`${prefix}/*`, requireSession);
 }
 api.use("/admin/*", requireAdmin);
+api.route("/live", live);
 api.route("/library", library);
 api.route("/files", files);
 api.route("/matters", matters);
