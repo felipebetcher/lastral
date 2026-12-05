@@ -8,6 +8,12 @@ function need(name: string): string {
 
 export const env = {
   get databaseUrl() {
+    // Deployed, the task gets the database secret as JSON (DB_SECRET) instead of a URL.
+    const secret = process.env.DB_SECRET;
+    if (!process.env.DATABASE_URL && secret) {
+      const s = JSON.parse(secret) as { username: string; password: string; host: string; port?: number; dbname?: string };
+      return `postgres://${encodeURIComponent(s.username)}:${encodeURIComponent(s.password)}@${s.host}:${s.port ?? 5432}/${s.dbname ?? "glis"}`;
+    }
     return need("DATABASE_URL");
   },
   get bucket() {
