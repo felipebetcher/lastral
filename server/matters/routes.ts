@@ -67,7 +67,8 @@ export const matters = new Hono<AppEnv>()
         wake?.();
       });
       stream.onAbort(off);
-      let last = after;
+      // What was sent from the store; a live event at or below it is a duplicate.
+      let last = 0;
       const stored = await db<{ seq: number; data: MatterEvent }[]>`
         select seq, data from matter_event where matter = ${m.id} and seq > ${after} order by seq`;
       for (const e of stored) {
