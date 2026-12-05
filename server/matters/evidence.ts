@@ -6,6 +6,7 @@ import type { Evidence, View } from "../api-types.ts";
 import type { AppEnv } from "../context.ts";
 import type { Sql } from "../db.ts";
 import { visibleNodes } from "../library/access.ts";
+import { viewOf as libraryView } from "../library/routes.ts";
 import { get, keys } from "../s3.ts";
 
 type Row = { id: number; doc: number; path: string; titlePath: string[]; quote: string; pages: number[]; boxes: Evidence["boxes"]; exact: boolean; hash: string; ext: string | null; mime: string | null; pageImages: string[] | null };
@@ -36,17 +37,17 @@ export async function evidenceOf(db: Sql, org: string, person: number, ids: numb
       boxes: r.boxes,
       exact: r.exact,
       readable: true,
-      view: opts.view ? await viewOf(org, r) : null,
+      view: opts.view ? await viewOf(db, org, r) : null,
     });
   }
   return out;
 }
 
 /**
- * What the viewer draws for the cited original. Pages, DOCX and notes are built here; sheets and
- * emails come from the library's own view (`GET /api/library/nodes/:id/view`), so this is null.
+ * What the viewer draws for the cited original: the version cited (by its hash) for pages, DOCX
+ * and notes; the library's view of the document for sheets and emails.
  */
-async function viewOf(org: string, r: Row): Promise<View | null> {
+async function viewOf(db: Sql, org: string, r: Row): Promise<View | null> {
   if (!r.ext) return null;
   const file = `files/${r.hash}.${r.ext}`;
   if (r.pageImages?.length) {
@@ -57,7 +58,7 @@ async function viewOf(org: string, r: Row): Promise<View | null> {
     const text = new TextDecoder().decode(await get(keys.file(org, `${r.hash}.${r.ext}`)));
     return { kind: "markdown", file, text };
   }
-  return null;
+  return await libraryView(db, org, r.doc).catch(() => null);
 }
 
 export const evidence = new Hono<AppEnv>().get("/:id", async (c) => {

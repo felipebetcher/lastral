@@ -51,7 +51,8 @@ function reduce(live: Live | null, action: Action): Live | null {
     case "evidence":
       return { ...live, state: { ...state, evidence: upsert(state.evidence, event.evidence, (e) => e.id === event.evidence.id) } };
     case "delta":
-      return { ...live, state, deltas: { ...live.deltas, [event.turn]: (live.deltas[event.turn] ?? "") + event.text } };
+      // Each delta carries the whole text of the current model call so far.
+      return { ...live, state, deltas: { ...live.deltas, [event.turn]: event.text } };
     case "turn": {
       if (event.state === "running") return { ...live, state, running: true, failure: null };
       const deltas = { ...live.deltas };
