@@ -220,8 +220,9 @@ h1, h2, h3 { margin: 0; font-weight: var(--w-head); }
 .side { position: relative; width: var(--side-w); min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: var(--s-2); box-shadow: inset -1px 0 0 var(--line); font-size: var(--text-meta); user-select: none; }
 /* The wordmark sits in the sidebar's first row, level with the heads; its L lines up with the rows'
    icons and its caps are centred in the row. */
-/* The logo sits in a head as tall as the screen's, so its hairline continues the title's. */
-.side-logo { flex: none; display: flex; align-items: center; height: var(--head); margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) var(--s-2); padding: 0 calc(2 * var(--s-2)); box-shadow: inset 0 -1px 0 var(--line); }
+/* The logo sits in a head as tall as the screen's, so its hairline continues the title's; it starts
+   where the text of the rows below does, past their 18px icon. */
+.side-logo { flex: none; display: flex; align-items: center; height: var(--head); margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) var(--s-2); padding: 0 calc(3 * var(--s-2) + 18px); box-shadow: inset 0 -1px 0 var(--line); }
 .logo { display: block; width: auto; height: 16px; fill: var(--ink); }
 .login-logo { height: 28px; margin-bottom: var(--s-3); }
 .side-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); height: var(--control); padding: 0 var(--s-2); border-radius: var(--r); cursor: pointer; text-decoration: none; min-width: 0; color: var(--ink); }
