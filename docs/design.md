@@ -387,10 +387,24 @@ work paths, task ids or input steps. Routes are English hashes:
   agent just delivered opens beside the conversation. Running tasks show their title and step.
 - **Pane** (beside the tree or the conversation): a result (its newest text, when it was updated,
   the stale warning with "Atualizar") or an original. An original opened from a result goes on top
-  of it, with a way back.
-- **Original:** PDF and images: the page render with the evidence boxes drawn over it; DOCX:
-  docx-preview with the quote marked; sheet: grid with the row marked; email: headers, body and
-  attachments; note: rendered Markdown. Opened at an evidence, its quote stays above it.
+  of it, with a way back. Every pane has one frame, whatever it shows: the head (icon, name, download
+  for an original, close); one line under it (where the document lies, when it changed and who
+  brought it; a result's last update; an evidence's section); the quote it was opened at; then the
+  content scrolling under them, which fades in under those lines. Reading (a note, an email, a
+  result) keeps the conversation's column; paper (PDF, scans, DOCX) fits the pane's width up to that
+  column and zooms; a sheet takes the whole pane. What moves through a document (the page in view,
+  which takes a number to jump to, and the zoom; a workbook's sheets) floats in one bar at the pane's
+  foot. Loading, failure (with retry or the original to download), no preview and "Fonte fora do
+  seu acesso" are one centred state.
+- **Original:** PDF and images: the page renders at the pane's width, loaded as they near the view,
+  the evidence boxes drawn over them; DOCX: docx-preview's pages without its wrapper, shadows or
+  emoji, in the app's type where the document's font is missing, scaled to the same width, tracked
+  changes and comments in the app's colours, the quote marked; sheet: a grid scrolling both ways
+  inside the pane, its header row and row numbers fixed, numbers and dates on the right, the quoted
+  row marked; email: the subject, sender and date, recipients, the attachments as chips that open in
+  the pane, then the body with earlier messages quoted under a rule; note: rendered Markdown. Opened
+  at an evidence, its quote stays above the original, which scrolls to it; a click on the quote
+  brings it back, and when the original does not show it the quote says so.
 - **Rendering:** markdown-it (`html: false`); `[[E101]]` becomes a citation numbered in the order
   the text cites (hover: document, section, page, the quote and, for scans, the passage cropped
   from the page; click: the original at the quote); `[[library/…]]` / `[[work/…]]` a link with the
