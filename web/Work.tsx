@@ -1,10 +1,12 @@
-// A matter's result in the pane beside its conversation: the newest text of a work file, when it
-// was updated, and, when the library changed under it, the warning and the request to update it.
+// A matter's result in the pane beside its conversation, in the frame every viewer shares: the
+// newest text of a work file, when it was updated, and, when the library changed under it, the
+// warning and the request to update it.
 import { useEffect, useState } from "react";
 import { api, message, type WorkFile, type WorkVersion } from "./api.ts";
 import { useApp } from "./context.tsx";
 import { ago, fileTitle, when } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { ViewerBody, ViewerMeta, ViewerOnly } from "./frame.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { putVersions, useStore } from "./store.ts";
 import { PaneHead } from "./ui.tsx";
@@ -28,37 +30,32 @@ export function ResultPane({ matterId, file, onClose, onSend }: { matterId: numb
   return (
     <>
       <PaneHead icon={file.isResult ? "table" : "note"} title={fileTitle(file)} onClose={onClose} />
-      <div className="pane-body">
-        <div className="result-bar">
-          <span className="result-when" title={when(file.updatedAt)}>
-            Atualizado {ago(file.updatedAt)}
-          </span>
+      <ViewerMeta title={when(file.updatedAt)}>Atualizado {ago(file.updatedAt)}</ViewerMeta>
+      {file.stale && (
+        <div className="callout">
+          <Icon name="alert" size={16} />
+          <span className="callout-text">Desatualizado: {file.stale.reason}</span>
+          <button
+            className="btn btn-white btn-sm"
+            disabled={updating}
+            onClick={async () => {
+              setUpdating(true);
+              await onSend(`Atualize [[work/${file.path}]]: ${file.stale!.reason}`).catch(() => {});
+              setUpdating(false);
+            }}
+          >
+            <Icon name="refresh" size={14} />
+            Atualizar
+          </button>
         </div>
-        {file.stale && (
-          <div className="callout">
-            <Icon name="alert" size={16} />
-            <span className="callout-text">Desatualizado: {file.stale.reason}</span>
-            <button
-              className="btn btn-white btn-sm"
-              disabled={updating}
-              onClick={async () => {
-                setUpdating(true);
-                await onSend(`Atualize [[work/${file.path}]]: ${file.stale!.reason}`).catch(() => {});
-                setUpdating(false);
-              }}
-            >
-              <Icon name="refresh" size={14} />
-              Atualizar
-            </button>
-          </div>
-        )}
-        {content === null && <p className="loading pane-pad">Carregando…</p>}
-        {content !== null && (
-          <div className="result-doc">
-            <Markdown text={content} />
-          </div>
-        )}
-      </div>
+      )}
+      {content === null ? (
+        <ViewerOnly icon="spinner" text="Carregando…" />
+      ) : (
+        <ViewerBody kind="read">
+          <Markdown text={content} />
+        </ViewerBody>
+      )}
     </>
   );
 }

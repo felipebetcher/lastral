@@ -1,6 +1,7 @@
 // Line icons on a 20-unit square, drawn in the text colour so a tone or a state colours them.
 const paths = {
   plus: "M10 4v12M4 10h12",
+  minus: "M4 10h12",
   close: "M5 5l10 10M15 5L5 15",
   check: "M4.5 10.5l3.5 3.5 7.5-8",
   "chevron-right": "M8 6l4 4-4 4",
