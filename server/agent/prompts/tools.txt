@@ -1,0 +1,67 @@
+// The globals run_code has. Every function is async: await it. All of them act with the access of
+// the person who asked: what they cannot read does not exist ("not found").
+
+/**
+ * An indented tree with word counts. `path`: "library" (default), a folder, a document, a section,
+ * or "work". `depth` defaults to 2; a branch cut by depth ends with the call that opens it.
+ */
+declare function tree(path?: string, opts?: { depth?: number }): Promise<string>;
+
+/**
+ * - A library section or document: its text with line numbers, then its children (subsections,
+ *   an email's attachments). `deep: true` returns the whole subtree as one text. `lines: [from, to]`
+ *   (1-based, inclusive) reads part of it. Long text is cut with the exact call that continues.
+ * - "work/<path>.md": the file, numbered, headed by its `rev`.
+ * - "files/<hash12>.png|jpg": the image itself; you see it after the call's output.
+ * - "files/<hash12>.pdf": the PDF (a single page, for the `facs` of a <pb>); you see it after the output.
+ * - "files/<hash12>.xlsx|csv": typed rows of a sheet: { sheets, sheet, columns, rows, total }.
+ */
+declare function read(target: string, opts?: { deep?: boolean; lines?: [number, number]; sheet?: string; limit?: number; offset?: number }): Promise<string | SheetRows>;
+type SheetRows = { sheets: string[]; sheet: string; columns: string[]; rows: Record<string, string | number | boolean | null>[]; total: number };
+
+/**
+ * Exact search over the library's sections. A string matches literally, ignoring case; a RegExp as
+ * written (use the `i` flag; accents are not folded, so write /aviso pr[eé]vio/i when unsure).
+ * `in`: one or more addresses to search under (default: the whole library). `titles`: titles only.
+ * Answers a pruned tree: only the paths to sections with hits, hits and words per node, lines
+ * numbered relative to their section (as read counts them), ★ on a title hit. Branches that did not
+ * fit end with the exact grep call that expands them.
+ */
+declare function grep(pattern: RegExp | string, opts?: { in?: string | string[]; titles?: boolean }): Promise<string>;
+
+/**
+ * Verifies `quote` is literally in the section at `path` (or a section below it), ignoring
+ * whitespace, and returns its evidence id, "E<n>". The same section and quote give the same id.
+ * Quote the original's words exactly (a sentence or clause, not a paraphrase, not "…"). A quote that
+ * is not there is an error showing the closest line.
+ */
+declare function cite(path: string, quote: string): Promise<string>;
+
+/**
+ * Writes a Markdown work file under work/. Replacing an existing file needs the `rev` you last read
+ * (a person may have edited it). Every write is a new version. Mentions in it must exist.
+ * `summary`: one short pt-BR line on what changed, shown in the version history.
+ */
+declare function write(path: string, content: string, opts?: { rev?: number; summary?: string }): Promise<{ path: string; rev: number }>;
+
+/** Replaces `old`, which must occur exactly once in the file, with `new`. */
+declare function edit(path: string, change: { old: string; new: string; summary?: string }): Promise<{ path: string; rev: number }>;
+
+/** Prints to the call's output, as the call's value does. */
+declare const console: { log(...values: unknown[]): void };
+
+// Only the lead agent has `task`; a task has every other tool and writes only in its own folder.
+declare const task: {
+  /**
+   * Starts a task (a subagent with these same tools) in the background: it gets `brief` as its
+   * instructions, works in work/tasks/T<n> <title>/ and ends by writing report.md there. `scope`:
+   * library addresses it should focus on. At most 8 run at once.
+   */
+  start(t: { title: string; brief: string; scope?: string[]; effort?: "low" | "medium" | "high" }): Promise<{ id: string; folder: string }>;
+  /** Waits for the given tasks (default: every running one), up to about 4 minutes. */
+  wait(ids?: string[]): Promise<Report[]>;
+  /** Sends a running or finished task a message; a finished one resumes. */
+  send(id: string, message: string): Promise<void>;
+  cancel(id: string): Promise<void>;
+};
+type Report = { id: string; status: "queued" | "running" | "done" | "partial" | "failed" | "cancelled"; summary: string; files: string[]; evidence: string[] };
