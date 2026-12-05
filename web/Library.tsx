@@ -5,10 +5,11 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { Access } from "./Access.tsx";
 import { api, message, type LibraryNode } from "./api.ts";
 import { PaneContext, useApp, type Pane } from "./context.tsx";
-import { ago, bytes, ingestLabel, isRunning } from "./format.ts";
+import { ago, bytes, ingestLabel } from "./format.ts";
 import { Icon, iconOf } from "./icons.tsx";
 import { NoteEditor } from "./NoteEditor.tsx";
 import { go } from "./router.ts";
+import { removeNode, upsertNodes } from "./store.ts";
 import { AskName, Dialog, MenuButton, Split, type MenuItem } from "./ui.tsx";
 import { OriginalPane } from "./Viewer.tsx";
 
@@ -21,6 +22,8 @@ type Modal =
   | { kind: "access"; node: LibraryNode };
 
 const canEdit = (n: LibraryNode | null) => !n || n.level !== "read";
+
+const one = (node: LibraryNode) => upsertNodes([node]);
 
 const EXPANDED = "glis.expanded";
 
@@ -61,14 +64,6 @@ export function Library({ open }: { open: number | null }) {
     return map;
   }, [nodes]);
   const byId = useMemo(() => new Map((nodes ?? []).map((n) => [n.id, n])), [nodes]);
-  const running = (nodes ?? []).some((n) => isRunning(n.ingest));
-
-  // While anything is being read, the library is asked again every few seconds.
-  useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => app.reloadLibrary().catch(() => {}), 3000);
-    return () => clearInterval(t);
-  }, [running, app]);
 
   // What opens from elsewhere (a link, a mention) shows where it lies.
   useEffect(() => {
@@ -76,10 +71,11 @@ export function Library({ open }: { open: number | null }) {
     for (let n = byId.get(open); n && n.parent !== null; n = byId.get(n.parent)) toggle(n.parent, true);
   }, [open, byId]);
 
-  const act = async (what: Promise<unknown>, done?: string) => {
+  // A write's answer shows at once; the rest of what it changed (paths below a move, input steps)
+  // arrives through the store's live stream.
+  const act = async <T,>(what: Promise<T>, apply: (answer: T) => void, done?: string) => {
     try {
-      await what;
-      await app.reloadLibrary();
+      apply(await what);
       if (done) app.notify(done);
     } catch (err) {
       app.notify(message(err), "danger");
@@ -92,7 +88,7 @@ export function Library({ open }: { open: number | null }) {
     form.set("parent", parent === null ? "" : String(parent));
     for (const f of files) form.append("file", f);
     if (parent !== null) toggle(parent, true);
-    await act(api("/library/upload", { body: form }), files.length === 1 ? `${files[0]!.name} enviado` : `${files.length} arquivos enviados`);
+    await act(api<{ nodes: LibraryNode[] }>("/library/upload", { body: form }), (r) => upsertNodes(r.nodes), files.length === 1 ? `${files[0]!.name} enviado` : `${files.length} arquivos enviados`);
   };
   const pick = (parent: number | null) => {
     pickInto.current = parent;
@@ -194,7 +190,7 @@ export function Library({ open }: { open: number | null }) {
               hasChildren={(byParent.get(node.id)?.length ?? 0) > 0}
               onToggle={() => toggle(node.id)}
               onOpen={() => (node.kind === "folder" ? toggle(node.id) : go({ screen: "library", open: node.id }))}
-              onRetry={() => act(api(`/library/nodes/${node.id}/retry`, { method: "POST" }))}
+              onRetry={() => act(api<LibraryNode>(`/library/nodes/${node.id}/retry`, { method: "POST" }), one)}
               add={node.kind === "folder" && canEdit(node) ? addItems(node.id) : null}
               more={moreItems(node)}
             />
@@ -222,7 +218,7 @@ export function Library({ open }: { open: number | null }) {
             if (!file || !node) return;
             const form = new FormData();
             form.set("file", file);
-            act(api(`/library/nodes/${node.id}/version`, { body: form }), `Nova versão de ${node.name} enviada`);
+            act(api<LibraryNode>(`/library/nodes/${node.id}/version`, { body: form }), one, `Nova versão de ${node.name} enviada`);
           }}
         />
       </div>
@@ -239,7 +235,7 @@ export function Library({ open }: { open: number | null }) {
           action="Criar"
           onClose={() => setModal(null)}
           onSubmit={async (name) => {
-            await act(api("/library/folders", { body: { parent: modal.parent, name } }));
+            await act(api<LibraryNode>("/library/folders", { body: { parent: modal.parent, name } }), one);
             if (modal.parent !== null) toggle(modal.parent, true);
           }}
         />
@@ -251,13 +247,12 @@ export function Library({ open }: { open: number | null }) {
           action="Renomear"
           onClose={() => setModal(null)}
           onSubmit={async (name) => {
-            await api(`/library/nodes/${modal.node.id}`, { method: "PATCH", body: { name } });
-            await app.reloadLibrary();
+            one(await api<LibraryNode>(`/library/nodes/${modal.node.id}`, { method: "PATCH", body: { name } }));
           }}
         />
       )}
-      {modal?.kind === "note" && <NoteEditor parent={modal.parent} node={modal.node} onClose={() => setModal(null)} onSaved={() => app.reloadLibrary()} />}
-      {modal?.kind === "move" && <MoveDialog node={modal.node} byParent={byParent} onClose={() => setModal(null)} onMove={(parent) => act(api(`/library/nodes/${modal.node.id}`, { method: "PATCH", body: { parent } }), `${modal.node.name} movido`)} />}
+      {modal?.kind === "note" && <NoteEditor parent={modal.parent} node={modal.node} onClose={() => setModal(null)} onSaved={one} />}
+      {modal?.kind === "move" && <MoveDialog node={modal.node} byParent={byParent} onClose={() => setModal(null)} onMove={(parent) => act(api<LibraryNode>(`/library/nodes/${modal.node.id}`, { method: "PATCH", body: { parent } }), one, `${modal.node.name} movido`)} />}
       {modal?.kind === "archive" && (
         <Dialog title={`Arquivar ${modal.node.name}?`} onClose={() => setModal(null)}>
           <p className="meta">Deixa de aparecer na base e nas pesquisas.</p>
@@ -270,7 +265,8 @@ export function Library({ open }: { open: number | null }) {
               onClick={() => {
                 setModal(null);
                 if (open === modal.node.id) go({ screen: "library", open: null });
-                act(api(`/library/nodes/${modal.node.id}/archive`, { method: "POST" }), `${modal.node.name} arquivado`);
+                const id = modal.node.id;
+                act(api(`/library/nodes/${id}/archive`, { method: "POST" }), () => removeNode(id), `${modal.node.name} arquivado`);
               }}
             >
               Arquivar

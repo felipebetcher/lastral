@@ -6,6 +6,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { ai, MODEL } from "../ai.ts";
 import type { MatterEvent } from "../api-types.ts";
+import { changed } from "../bus.ts";
 import { dbOf, type Sql } from "../db.ts";
 import { emit } from "../matters/events.ts";
 import { addMessage, leadRunning, runningKey, steps, tasks as taskList } from "../matters/state.ts";
@@ -60,7 +61,10 @@ export function deliver(a: AgentRef, person: number, inbound: Inbound) {
   }
   const l: Live = { inbox: [inbound], abort: new AbortController() };
   live.set(keyOf(a), l);
-  if (!a.task) leadRunning.add(runningKey(a.org, a.matter));
+  if (!a.task) {
+    leadRunning.add(runningKey(a.org, a.matter));
+    changed(a.org, "matters");
+  }
   void (async () => {
     try {
       while (l.inbox.length && !l.abort.signal.aborted) {
@@ -69,8 +73,10 @@ export function deliver(a: AgentRef, person: number, inbound: Inbound) {
       }
     } finally {
       live.delete(keyOf(a));
-      if (!a.task) leadRunning.delete(runningKey(a.org, a.matter));
-      else await taskEnded(a, person, l.abort.signal.aborted).catch((e) => console.error("task end failed", e));
+      if (!a.task) {
+        leadRunning.delete(runningKey(a.org, a.matter));
+        changed(a.org, "matters");
+      } else await taskEnded(a, person, l.abort.signal.aborted).catch((e) => console.error("task end failed", e));
     }
   })();
 }

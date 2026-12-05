@@ -118,3 +118,12 @@ export type MatterEvent =
    * without an SSE id; the `message` event carries the final text.
    */
   | { kind: "delta"; turn: number; text: string };
+
+/**
+ * What `GET /api/live` sends: one part of the person's view, whole. All three on connect, then a
+ * part again each time it changes (it replaces what the screen had).
+ */
+export type LiveEvent =
+  | { kind: "me"; person: Person; org: { slug: string; name: string } }
+  | { kind: "library"; nodes: LibraryNode[] }
+  | { kind: "matters"; matters: MatterItem[] };

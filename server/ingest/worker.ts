@@ -1,5 +1,6 @@
 // The input worker: takes queued jobs of every organization and runs the pipeline, a few at a time
 // (most of a job is waiting on Textract). A job whose worker died is taken again after 10 minutes.
+import { changed } from "../bus.ts";
 import { dbOf, sql } from "../db.ts";
 import { runJob, type Job } from "./pipeline.ts";
 
@@ -15,6 +16,7 @@ async function claim(org: string): Promise<Job | null> {
       order by id for update skip locked limit 1
     )
     returning id, version`;
+  if (job) changed(org, "library");
   return job ?? null;
 }
 
@@ -29,6 +31,7 @@ async function tick() {
         .catch(async (err: Error) => {
           console.error(`ingest job ${slug}/${job.id} failed:`, err);
           await dbOf(slug)`update ingest_job set state = 'failed', error = ${err.message}, updated_at = now() where id = ${job.id}`;
+          changed(slug, "library");
         })
         .finally(() => running--);
     }

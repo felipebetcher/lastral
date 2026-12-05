@@ -51,7 +51,7 @@ export const requireSession = createMiddleware<AppEnv>(async (c, next) => {
 
 const orgs = new Map<string, { slug: string; name: string }>();
 
-async function orgOf(slug: string): Promise<{ slug: string; name: string } | undefined> {
+export async function orgOf(slug: string): Promise<{ slug: string; name: string } | undefined> {
   const had = orgs.get(slug);
   if (had) return had;
   const [org] = await sql()<{ slug: string; name: string }[]>`select slug, name from public.org where slug = ${slug}`;

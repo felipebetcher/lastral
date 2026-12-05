@@ -22,6 +22,15 @@ export async function matterFor(db: Sql, person: number, id: number): Promise<Ma
 
 export const matterItem = (org: string, m: MatterRow): MatterItem => ({ id: m.id, title: m.title, updatedAt: m.updatedAt.toISOString(), running: leadRunning.has(runningKey(org, m.id)) });
 
+/** The matters a person owns or that were shared with them, newest first. */
+export async function matterList(db: Sql, org: string, person: number): Promise<MatterItem[]> {
+  const rows = await db<MatterRow[]>`
+    select id, title, owner, updated_at as "updatedAt" from matter
+    where owner = ${person} or exists (select 1 from matter_share s where s.matter = matter.id and s.person = ${person})
+    order by updated_at desc`;
+  return rows.map((m) => matterItem(org, m));
+}
+
 type MessageRow = { id: number; seq: number; role: Message["role"]; text: string; author: string | null; turn: number | null; createdAt: Date; mentions: { file: number; version: number }[] };
 
 export async function messages(db: Sql, matter: number, only?: number): Promise<Message[]> {

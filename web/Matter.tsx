@@ -1,24 +1,17 @@
 // A matter (docs/design.md, section 10): the conversation in a reading column, followed live from the
 // matter's events, with what the agent did told in words (one line while it works, its steps on
 // demand, never its code), and a pane beside it for a result, the workspace, or a cited original.
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
-import { api, message, type MatterEvent, type MatterItem, type MatterState, type Message, type Step, type Task, type WorkFile } from "./api.ts";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { api, ApiError, message, type MatterEvent, type MatterItem, type MatterState, type Message, type Step, type Task, type WorkFile } from "./api.ts";
 import { MatterContext, PaneContext, useApp, usePane, type MatterLinks, type Pane, type PaneTarget } from "./context.tsx";
 import { ago, fileTitle, plural } from "./format.ts";
 import { Icon, iconOf, type IconName } from "./icons.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { go, href } from "./router.ts";
+import { snapshot, updateMatter, upsertMatter, useStore, type MatterLive } from "./store.ts";
 import { Split } from "./ui.tsx";
 import { OriginalPane } from "./Viewer.tsx";
 import { FilesPane, ResultPane } from "./Work.tsx";
-
-type Live = {
-  state: MatterState;
-  running: boolean;
-  /** The agent's text as it streams, per turn, until its message arrives. */
-  deltas: Record<number, string>;
-  failure: string | null;
-};
 
 type Action = { kind: "load"; state: MatterState } | { kind: "event"; event: MatterEvent; seq: number | null } | { kind: "sent"; message: Message };
 
@@ -30,7 +23,7 @@ function upsert<T>(list: T[], item: T, same: (a: T) => boolean): T[] {
   return next;
 }
 
-function reduce(live: Live | null, action: Action): Live | null {
+function reduce(live: MatterLive | null, action: Action): MatterLive | null {
   if (action.kind === "load") return { state: action.state, running: action.state.matter.running, deltas: {}, failure: null };
   if (!live) return live;
   const s = live.state;
@@ -83,9 +76,11 @@ function usePaneStack() {
   return { stack, open, back: () => setStack((s) => s.slice(0, -1)), close: () => setStack([]) };
 }
 
-export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void }) {
+export function MatterScreen({ id }: { id: number }) {
   const app = useApp();
-  const [live, dispatch] = useReducer(reduce, null);
+  // Kept in the store: a matter opened before shows at once while it is refreshed.
+  const live = useStore((d) => d.opened[id]) ?? null;
+  const dispatch = (action: Action) => updateMatter(id, (m) => reduce(m, action));
   const [error, setError] = useState<string | null>(null);
   const pane = usePaneStack();
   const paneEmpty = useRef(true);
@@ -99,8 +94,8 @@ export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void 
         if (closed) return;
         dispatch({ kind: "load", state });
         const loadedAt = state.lastEvent;
-        // EventSource reconnects by itself and sends Last-Event-ID, so the stream resumes.
-        source = new EventSource(`/api/matters/${id}/events`);
+        // Only what came after the loaded state; EventSource reconnects by itself and sends Last-Event-ID, so the stream resumes.
+        source = new EventSource(`/api/matters/${id}/events?after=${loadedAt}`);
         const onEvent = (e: MessageEvent) => {
           let event: MatterEvent;
           try {
@@ -110,27 +105,30 @@ export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void 
           }
           const seq = e.lastEventId ? Number(e.lastEventId) : null;
           dispatch({ kind: "event", event, seq });
-          if (event.kind === "turn") onChanged();
           // A result the agent just delivered (not one the stream replays) opens beside the conversation, unless something is open there.
           const first = event.kind === "message" && event.message.role === "agent" && seq !== null && seq > loadedAt ? event.message.mentions[0] : undefined;
           if (first && paneEmpty.current) pane.open({ kind: "result", file: first.file, version: first.version });
         };
         for (const k of KINDS) source.addEventListener(k, onEvent);
       },
-      (err) => setError(message(err)),
+      (err) => {
+        if (closed) return;
+        // Gone, or no longer shared: what was kept goes too. Otherwise what was kept stays on screen.
+        if (err instanceof ApiError && err.status === 404) updateMatter(id, () => null);
+        else if (snapshot().opened[id]) return app.notify(message(err), "danger");
+        setError(message(err));
+      },
     );
     return () => {
       closed = true;
       source?.close();
     };
-    // `onChanged` only refreshes the sidebar; the stream is the matter's.
   }, [id]);
 
   const send = async (text: string) => {
     try {
       const r = await api<{ message: Message }>(`/matters/${id}/messages`, { body: { text } });
       dispatch({ kind: "sent", message: r.message });
-      onChanged();
     } catch (err) {
       app.notify(message(err), "danger");
       throw err;
@@ -192,7 +190,7 @@ export function MatterScreen({ id, onChanged }: { id: number; onChanged(): void 
   );
 }
 
-function Conversation({ live, onSend, current }: { live: Live; onSend(text: string): Promise<void>; current: PaneTarget | null }) {
+function Conversation({ live, onSend, current }: { live: MatterLive; onSend(text: string): Promise<void>; current: PaneTarget | null }) {
   const app = useApp();
   const { state, running, deltas, failure } = live;
   const scroller = useRef<HTMLDivElement>(null);
@@ -440,15 +438,18 @@ const examples = [
   "Há aditivos sem assinatura ou sem data?",
 ];
 
-export function NewMatter({ onCreated }: { onCreated(): void }) {
+export function NewMatter() {
   const app = useApp();
   const [draft, setDraft] = useState<string | null>(null);
   const start = async (text: string) => {
     try {
       const title = text.split(/(?<=[.?!])\s/)[0]!.slice(0, 80);
-      const matter = await api<MatterItem>("/matters", { body: { title } });
-      await api(`/matters/${matter.id}/messages`, { body: { text } });
-      onCreated();
+      const created = await api<MatterItem>("/matters", { body: { title } });
+      const { message: first } = await api<{ message: Message }>(`/matters/${created.id}/messages`, { body: { text } });
+      // The new matter shows at once, its question asked; its state and stream follow.
+      const matter = { ...created, running: true };
+      upsertMatter(matter);
+      updateMatter(matter.id, () => ({ state: { matter, messages: [first], steps: [], files: [], tasks: [], evidence: [], lastEvent: 0 }, running: true, deltas: {}, failure: null }));
       go({ screen: "matter", id: matter.id });
     } catch (err) {
       app.notify(message(err), "danger");

@@ -1,10 +1,11 @@
 // A Markdown note in the knowledge base: written on the left, read on the right; saved as "<name>.md".
 import { useEffect, useState } from "react";
-import { api, message, type LibraryNode, type View } from "./api.ts";
+import { api, message, type LibraryNode } from "./api.ts";
 import { Markdown } from "./Markdown.tsx";
+import { loadView } from "./store.ts";
 import { Dialog } from "./ui.tsx";
 
-export function NoteEditor({ parent, node, onClose, onSaved }: { parent: number | null; node: LibraryNode | null; onClose(): void; onSaved(): void }) {
+export function NoteEditor({ parent, node, onClose, onSaved }: { parent: number | null; node: LibraryNode | null; onClose(): void; onSaved(node: LibraryNode): void }) {
   const [name, setName] = useState(node ? node.name.replace(/\.md$/i, "") : "");
   const [content, setContent] = useState("");
   const [loaded, setLoaded] = useState(node === null);
@@ -13,7 +14,7 @@ export function NoteEditor({ parent, node, onClose, onSaved }: { parent: number 
 
   useEffect(() => {
     if (!node) return;
-    api<View>(`/library/nodes/${node.id}/view`).then(
+    loadView(node.id).then(
       (view) => {
         if (view.kind === "markdown") setContent(view.text);
         setLoaded(true);
@@ -26,9 +27,11 @@ export function NoteEditor({ parent, node, onClose, onSaved }: { parent: number 
     setBusy(true);
     setError(null);
     try {
-      if (node) await api(`/library/notes/${node.id}`, { method: "PUT", body: { content } });
-      else await api("/library/notes", { body: { parent, name: `${name.trim().replace(/\.md$/i, "")}.md`, content } });
-      onSaved();
+      onSaved(
+        node
+          ? await api<LibraryNode>(`/library/notes/${node.id}`, { method: "PUT", body: { content } })
+          : await api<LibraryNode>("/library/notes", { body: { parent, name: `${name.trim().replace(/\.md$/i, "")}.md`, content } }),
+      );
       onClose();
     } catch (err) {
       setError(message(err));

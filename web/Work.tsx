@@ -8,23 +8,27 @@ import { DiffView } from "./Diff.tsx";
 import { ago, fileTitle, when } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { putVersions, useStore } from "./store.ts";
 import { MenuButton, PaneHead } from "./ui.tsx";
 
 type Mode = "read" | "diff" | "edit";
 
 export function ResultPane({ matterId, file, version, onClose, onSend }: { matterId: number; file: WorkFile; version: number | null; onClose(): void; onSend(text: string): Promise<void> }) {
   const app = useApp();
-  const [versions, setVersions] = useState<WorkVersion[] | null>(null);
+  // Kept per file: a result seen before opens at once; a newer rev is asked for while the kept ones show.
+  const versions = useStore((d) => d.versions[file.id]) ?? null;
+  const behind = !versions || versions.at(-1)!.n < file.rev;
   const [n, setN] = useState<number | null>(version);
   const [mode, setMode] = useState<Mode>("read");
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [updating, setUpdating] = useState(false);
 
-  // Asked again whenever the file gets a new version; the newest is shown unless one was chosen.
+  // The newest is shown unless one was chosen.
   useEffect(() => {
+    if (!behind) return;
     api<{ versions: WorkVersion[] }>(`/matters/${matterId}/files/${file.id}/versions`).then(
-      (r) => setVersions([...r.versions].sort((a, b) => a.n - b.n)),
+      (r) => putVersions(file.id, r.versions),
       (err) => app.notify(message(err), "danger"),
     );
   }, [matterId, file.id, file.rev]);
@@ -39,7 +43,7 @@ export function ResultPane({ matterId, file, version, onClose, onSend }: { matte
     setSaving(true);
     try {
       const v = await api<WorkVersion>(`/matters/${matterId}/files/${file.id}`, { method: "PUT", body: { content: draft, rev: file.rev } });
-      setVersions((list) => [...(list ?? []), v]);
+      putVersions(file.id, [...(versions ?? []), v]);
       setN(v.n);
       setMode("read");
       setDraft(null);
