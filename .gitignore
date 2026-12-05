@@ -3,3 +3,4 @@ data
 .env
 infra/cdk.out
 cdk.context.json
+infra/outputs.json
