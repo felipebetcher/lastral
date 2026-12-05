@@ -51,7 +51,7 @@ export function OriginalPane({ target, onClose, onBack, onOpen }: { target: { ki
 
   const ev = loaded?.evidence ?? null;
   const denied = ev !== null && !ev.readable;
-  const title = denied ? "Fonte fora do seu acesso" : loaded ? displayName(loaded.title) : error ? "Não foi possível abrir" : "Abrindo…";
+  const title = denied ? "Fonte fora do seu acesso" : loaded ? displayName(loaded.title) : error ? "Não foi possível abrir" : "Abrindo";
 
   return (
     <>
@@ -74,7 +74,7 @@ export function OriginalPane({ target, onClose, onBack, onOpen }: { target: { ki
       <div className="pane-body">
         {error && <p className="error pane-pad">{error}</p>}
         {denied && <p className="empty pane-pad">Peça acesso a quem gerencia a pasta.</p>}
-        {!loaded && !error && <p className="loading pane-pad">Carregando…</p>}
+        {!loaded && !error && <p className="loading pane-pad">Carregando</p>}
         {loaded && !denied && !loaded.view && <p className="empty pane-pad">Sem visualização.</p>}
         {loaded?.view && !denied && <Body view={loaded.view} evidence={ev} quote={loaded.quote} onOpen={onOpen} />}
       </div>
@@ -164,7 +164,7 @@ function Docx({ file, quote }: { file: string; quote: string | null }) {
   }, [file, quote]);
   return (
     <div className="docx-view">
-      {state === "loading" && <p className="loading">Carregando…</p>}
+      {state === "loading" && <p className="loading">Carregando</p>}
       {state === "missing" && <p className="meta">Trecho não encontrado no documento; veja a citação acima.</p>}
       {state !== "loading" && state !== "ready" && state !== "missing" && <p className="error">{state}</p>}
       <div ref={body} />

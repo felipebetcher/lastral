@@ -12,7 +12,7 @@ export const env = {
     const secret = process.env.DB_SECRET;
     if (!process.env.DATABASE_URL && secret) {
       const s = JSON.parse(secret) as { username: string; password: string; host: string; port?: number; dbname?: string };
-      return `postgres://${encodeURIComponent(s.username)}:${encodeURIComponent(s.password)}@${s.host}:${s.port ?? 5432}/${s.dbname ?? "glis"}`;
+      return `postgres://${encodeURIComponent(s.username)}:${encodeURIComponent(s.password)}@${s.host}:${s.port ?? 5432}/${s.dbname ?? "lastral"}`;
     }
     return need("DATABASE_URL");
   },

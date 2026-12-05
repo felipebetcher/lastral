@@ -13,7 +13,20 @@ import { Split, Topbar } from "./ui.tsx";
 import { OriginalPane } from "./Viewer.tsx";
 import { ResultPane } from "./Work.tsx";
 
-type Action = { kind: "load"; state: MatterState } | { kind: "event"; event: MatterEvent; seq: number | null } | { kind: "sent"; message: Message };
+type Action =
+  | { kind: "load"; state: MatterState }
+  | { kind: "event"; event: MatterEvent; seq: number | null }
+  | { kind: "sent"; message: Message; replaces?: number }
+  | { kind: "unsent"; id: number; running: boolean };
+
+let drafts = 0;
+/**
+ * A person's message as it will be, shown the moment it is sent (optimistic, as Linear and Slack
+ * do): a negative id and the end of the thread until the server's own takes its place.
+ */
+function draft(text: string, author: string): Message {
+  return { id: --drafts, seq: Number.MAX_SAFE_INTEGER, role: "person", text, author, turn: null, createdAt: new Date().toISOString(), mentions: [] };
+}
 
 function upsert<T>(list: T[], item: T, same: (a: T) => boolean): T[] {
   const i = list.findIndex(same);
@@ -27,7 +40,11 @@ function reduce(live: MatterLive | null, action: Action): MatterLive | null {
   if (action.kind === "load") return { state: action.state, running: action.state.matter.running, deltas: {} };
   if (!live) return live;
   const s = live.state;
-  if (action.kind === "sent") return { ...live, running: true, state: { ...s, messages: upsert(s.messages, action.message, (m) => m.id === action.message.id) } };
+  if (action.kind === "sent") {
+    const messages = s.messages.filter((m) => m.id !== action.replaces);
+    return { ...live, running: true, state: { ...s, messages: upsert(messages, action.message, (m) => m.id === action.message.id) } };
+  }
+  if (action.kind === "unsent") return { ...live, running: action.running, state: { ...s, messages: s.messages.filter((m) => m.id !== action.id) } };
   const { event, seq } = action;
   // Events the snapshot already holds come again when the stream starts from the beginning.
   if (seq !== null && seq <= s.lastEvent) return live;
@@ -36,7 +53,9 @@ function reduce(live: MatterLive | null, action: Action): MatterLive | null {
     case "message": {
       const deltas = { ...live.deltas };
       if (event.message.role === "agent" && event.message.turn !== null) delete deltas[event.message.turn];
-      return { ...live, deltas, state: { ...state, messages: upsert(state.messages, event.message, (m) => m.id === event.message.id) } };
+      // The stream can bring a sent message before its answer does: it takes its draft's place.
+      const drafted = event.message.role === "person" ? state.messages.filter((m) => !(m.id < 0 && m.text === event.message.text)) : state.messages;
+      return { ...live, deltas, state: { ...state, messages: upsert(drafted, event.message, (m) => m.id === event.message.id) } };
     }
     case "step":
       return { ...live, state: { ...state, steps: upsert(state.steps, event.step, (x) => x.id === event.step.id) } };
@@ -126,10 +145,14 @@ export function MatterScreen({ id }: { id: number }) {
   }, [id]);
 
   const send = async (text: string) => {
+    const sent = draft(text, app.person.name);
+    const running = snapshot().opened[id]?.running ?? false;
+    dispatch({ kind: "sent", message: sent });
     try {
       const r = await api<{ message: Message }>(`/matters/${id}/messages`, { body: { text } });
-      dispatch({ kind: "sent", message: r.message });
+      dispatch({ kind: "sent", message: r.message, replaces: sent.id });
     } catch (err) {
+      dispatch({ kind: "unsent", id: sent.id, running });
       app.notify(message(err), "danger");
       throw err;
     }
@@ -160,7 +183,7 @@ export function MatterScreen({ id }: { id: number }) {
         {error} <a href={href({ screen: "new-matter" })}>Novo assunto</a>
       </p>
     );
-  if (!live || !state) return <p className="loading page-inner">Carregando…</p>;
+  if (!live || !state) return <p className="loading page-inner">Carregando</p>;
 
   const back = pane.stack.length > 1 ? pane.back : undefined;
   let shown = null;
@@ -272,7 +295,7 @@ function Conversation({ live, onSend, current }: { live: MatterLive; onSend(text
           {activeTasks.length > 0 && <Tasks tasks={activeTasks} />}
         </div>
       </div>
-      <Composer onSend={onSend} placeholder={running ? "Orientar o agente…" : "Responder…"} />
+      <Composer onSend={onSend} placeholder={running ? "Orientar o agente" : "Responder"} />
     </>
   );
 }
@@ -298,7 +321,7 @@ function WorkLine({ steps, live = false }: { steps: Step[]; live?: boolean }) {
   const names = new Map((app.nodes ?? []).map((n) => [n.id, n]));
   const docs = new Set(steps.flatMap((s) => s.docs).filter((d) => names.has(d)));
   const now = steps.at(-1)?.title;
-  const summary = live ? `${now ?? "Pensando"}…` : [plural(steps.length, "passo", "passos"), docs.size > 0 && plural(docs.size, "documento", "documentos")].filter(Boolean).join(" · ");
+  const summary = live ? (now ?? "Pensando") : [plural(steps.length, "passo", "passos"), docs.size > 0 && plural(docs.size, "documento", "documentos")].filter(Boolean).join(" · ");
   return (
     <div>
       <button className="work-line" aria-expanded={open} onClick={() => steps.length > 0 && setOpen(!open)}>
@@ -385,7 +408,6 @@ function Tasks({ tasks }: { tasks: Task[] }) {
 
 function Composer({ onSend, placeholder, autoFocus = false, initial }: { onSend(text: string): Promise<void>; placeholder: string; autoFocus?: boolean; initial?: string | null }) {
   const [text, setText] = useState(initial ?? "");
-  const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   // The box grows with what is written, up to its CSS max-height.
   useLayoutEffect(() => {
@@ -394,17 +416,12 @@ function Composer({ onSend, placeholder, autoFocus = false, initial }: { onSend(
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
   }, [text]);
-  const submit = async () => {
+  const submit = () => {
     const t = text.trim();
-    if (!t || sending) return;
-    setSending(true);
-    try {
-      await onSend(t);
-      setText("");
-    } catch {
-      // The error is told by whoever sent; the text stays to try again.
-    }
-    setSending(false);
+    if (!t) return;
+    // Sent as if it went through; if it did not, the text comes back to try again (the sender says why).
+    setText("");
+    onSend(t).catch(() => setText((now) => now || t));
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -416,7 +433,7 @@ function Composer({ onSend, placeholder, autoFocus = false, initial }: { onSend(
     <div className="dock">
       <div className="composer">
         <textarea ref={area} value={text} autoFocus={autoFocus} rows={1} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} aria-label="Mensagem" />
-        <button className="send" onClick={submit} disabled={!text.trim() || sending} aria-label="Enviar">
+        <button className="send" onClick={submit} disabled={!text.trim()} aria-label="Enviar">
           <Icon name="arrow-up" size={18} />
         </button>
       </div>
@@ -432,30 +449,62 @@ const examples = [
 
 export function NewMatter() {
   const app = useApp();
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draftText, setDraftText] = useState<string | null>(null);
+  // The matter as it will be, shown the moment the question is asked: its id comes after.
+  const [pending, setPending] = useState<MatterLive | null>(null);
+  const created = useRef<Promise<number> | null>(null);
+
   const start = async (text: string) => {
+    const title = text.split(/(?<=[.?!])\s/)[0]!.slice(0, 80);
+    const asked = draft(text, app.person.name);
+    const matter = { id: 0, title, updatedAt: asked.createdAt, running: true };
+    setPending({ state: { matter, messages: [asked], steps: [], files: [], tasks: [], evidence: [], lastEvent: 0 }, running: true, deltas: {} });
+    created.current = (async () => {
+      const made = await api<MatterItem>("/matters", { body: { title } });
+      const { message: first } = await api<{ message: Message }>(`/matters/${made.id}/messages`, { body: { text } });
+      const item = { ...made, running: true };
+      upsertMatter(item);
+      updateMatter(item.id, () => ({ state: { matter: item, messages: [first], steps: [], files: [], tasks: [], evidence: [], lastEvent: 0 }, running: true, deltas: {} }));
+      return item.id;
+    })();
     try {
-      const title = text.split(/(?<=[.?!])\s/)[0]!.slice(0, 80);
-      const created = await api<MatterItem>("/matters", { body: { title } });
-      const { message: first } = await api<{ message: Message }>(`/matters/${created.id}/messages`, { body: { text } });
-      // The new matter shows at once, its question asked; its state and stream follow.
-      const matter = { ...created, running: true };
-      upsertMatter(matter);
-      updateMatter(matter.id, () => ({ state: { matter, messages: [first], steps: [], files: [], tasks: [], evidence: [], lastEvent: 0 }, running: true, deltas: {} }));
-      go({ screen: "matter", id: matter.id });
+      go({ screen: "matter", id: await created.current });
     } catch (err) {
+      // Not created: the question goes back into the box.
+      setPending(null);
+      setDraftText(text);
       app.notify(message(err), "danger");
-      throw err;
     }
   };
+  // What is sent before the matter exists waits for it; the matter's own screen then shows it.
+  const follow = async (text: string) => {
+    const sent = draft(text, app.person.name);
+    setPending((p) => p && { ...p, state: { ...p.state, messages: [...p.state.messages, sent] } });
+    const id = await created.current!;
+    await api(`/matters/${id}/messages`, { body: { text } });
+  };
+
+  if (pending)
+    return (
+      <Split
+        remember="matter"
+        main={
+          <>
+            <Topbar title={pending.state.matter.title} />
+            <Conversation live={pending} onSend={follow} current={null} />
+          </>
+        }
+        pane={null}
+      />
+    );
   return (
     <div className="start">
       <div className="start-inner">
         <h1>O que você quer saber?</h1>
-        <Composer key={draft ?? ""} onSend={start} autoFocus placeholder="Pergunte sobre contratos, aditivos, e-mails, planilhas…" initial={draft} />
+        <Composer key={draftText ?? ""} onSend={start} autoFocus placeholder="Pergunte sobre contratos, aditivos, e-mails e planilhas" initial={draftText} />
         <div className="suggestions">
           {examples.map((e) => (
-            <button key={e} className="suggestion" onClick={() => setDraft(e)}>
+            <button key={e} className="suggestion" onClick={() => setDraftText(e)}>
               <Icon name="chat" size={16} />
               <span>{e}</span>
             </button>

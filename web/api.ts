@@ -12,7 +12,7 @@ export class ApiError extends Error {
 }
 
 /** Fired when the session is gone, so the app shows the login again. */
-export const SIGNED_OUT = "glis:signed-out";
+export const SIGNED_OUT = "lastral:signed-out";
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const form = init.body instanceof FormData;

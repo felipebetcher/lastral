@@ -57,4 +57,4 @@ const server = Bun.serve({
   development: env.production ? false : { hmr: true, console: true },
 });
 
-console.log(`glis on ${server.url}`);
+console.log(`LASTRAL on ${server.url}`);

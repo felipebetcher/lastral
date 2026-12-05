@@ -130,7 +130,7 @@ function quotedPrintable(text: string): string {
 }
 
 export function renewalEml(attachmentName: string, attachment: Uint8Array): Uint8Array {
-  const boundary = "----=_glis_demo_014_boundary";
+  const boundary = "----=_lastral_demo_014_boundary";
   const body = [
     "Ana, bom dia.",
     "",

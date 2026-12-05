@@ -39,7 +39,7 @@ const empty = (status: Data["status"]): Data => ({ status, me: null, nodes: null
 let data: Data = empty("booting");
 /** Whose view this is, "<org>:<person>"; also the IndexedDB key. */
 let who: string | null = null;
-const WHO = "glis.who";
+const WHO = "lastral.who";
 const listeners = new Set<() => void>();
 
 function set(next: Partial<Data>) {
@@ -66,7 +66,7 @@ let opening: Promise<IDBDatabase> | null = null;
 
 function idb(): Promise<IDBDatabase> {
   return (opening ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open("glis", 1);
+    const req = indexedDB.open("lastral", 1);
     req.onupgradeneeded = () => req.result.createObjectStore("views");
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);

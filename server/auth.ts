@@ -8,7 +8,7 @@ import type { AppEnv } from "./context.ts";
 import { dbOf, sql } from "./db.ts";
 import { env } from "./env.ts";
 
-const COOKIE = "glis_session";
+const COOKIE = "lastral_session";
 const DAYS = 14;
 
 export async function personOf(org: string, id: number): Promise<Person | null> {

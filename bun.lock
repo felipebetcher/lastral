@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "glis",
+      "name": "lastral",
       "dependencies": {
         "@anthropic-ai/bedrock-sdk": "^1.2.1",
         "@anthropic-ai/sdk": "^1.17.0",

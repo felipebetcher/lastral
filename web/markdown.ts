@@ -28,14 +28,14 @@ export function refLabel(ref: Ref): string {
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
 
-md.inline.ruler.before("link", "glis_ref", (state, silent) => {
+md.inline.ruler.before("link", "lastral_ref", (state, silent) => {
   const src = state.src.slice(state.pos);
   const m = /^\[\[([^\]\n]+)\]\]/.exec(src);
   if (!m) return false;
   const ref = parseRef(m[1]!);
   if (!ref) return false;
   if (!silent) {
-    const token = state.push("glis_ref", "", 0);
+    const token = state.push("lastral_ref", "", 0);
     token.meta = ref;
   }
   state.pos += m[0].length;
@@ -45,7 +45,7 @@ md.inline.ruler.before("link", "glis_ref", (state, silent) => {
 /** The numbers a text gives its citations: each evidence its place among those it cites, first come first. */
 type Cites = Map<string, number>;
 
-md.renderer.rules.glis_ref = (tokens, idx, _options, env) => {
+md.renderer.rules.lastral_ref = (tokens, idx, _options, env) => {
   const ref = tokens[idx]!.meta as Ref;
   const esc = md.utils.escapeHtml;
   if (ref.kind === "evidence") {
@@ -71,7 +71,7 @@ md.renderer.rules.link_open = (tokens, idx, options, _env, self) => {
 };
 
 // A cell is a problem when its text opens with the bold prefix the agent writes.
-md.core.ruler.push("glis_cells", (state) => {
+md.core.ruler.push("lastral_cells", (state) => {
   const tokens = state.tokens;
   for (let i = 0; i < tokens.length - 1; i++) {
     const open = tokens[i]!;

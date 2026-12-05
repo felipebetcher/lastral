@@ -19,11 +19,14 @@ export function Admin() {
     load();
   }, []);
 
+  // Shown at once, as if it worked; a failure puts it back and says why.
   const toggleAdmin = async (p: Person) => {
+    const put = (person: Person) => setPeople((list) => list?.map((x) => (x.id === p.id ? person : x)) ?? null);
+    put({ ...p, isAdmin: !p.isAdmin });
     try {
-      const updated = await api<Person>(`/admin/people/${p.id}`, { method: "PATCH", body: { isAdmin: !p.isAdmin } });
-      setPeople((list) => list?.map((x) => (x.id === p.id ? updated : x)) ?? null);
+      put(await api<Person>(`/admin/people/${p.id}`, { method: "PATCH", body: { isAdmin: !p.isAdmin } }));
     } catch (err) {
+      put(p);
       app.notify(message(err), "danger");
     }
   };
@@ -39,7 +42,7 @@ export function Admin() {
           </button>
         </div>
         {error && <p className="error">{error}</p>}
-        {people === null && !error && <p className="loading">Carregando…</p>}
+        {people === null && !error && <p className="loading">Carregando</p>}
         {people && (
           <table className="people">
             <thead>

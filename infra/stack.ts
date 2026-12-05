@@ -15,7 +15,7 @@ import type { Construct } from "constructs";
 // generated password and SSL, one container, and everything removed by `cdk destroy`.
 // The service runs on ECS Fargate rather than App Runner because the server works in the background
 // (input jobs, agent turns, tasks), and App Runner throttles the CPU between requests.
-export class GlisStack extends cdk.Stack {
+export class LastralStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
@@ -42,8 +42,8 @@ export class GlisStack extends cdk.Stack {
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       publiclyAccessible: true,
       securityGroups: [dbSecurity],
-      credentials: rds.Credentials.fromGeneratedSecret("glis"),
-      databaseName: "glis",
+      credentials: rds.Credentials.fromGeneratedSecret("lastral"),
+      databaseName: "lastral",
       allocatedStorage: 20,
       multiAz: false,
       backupRetention: cdk.Duration.days(0),

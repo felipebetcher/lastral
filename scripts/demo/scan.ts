@@ -67,8 +67,8 @@ export async function scannedPdf(doc: ScannedDoc): Promise<Uint8Array> {
 }
 
 function stampMetadata(pdf: PDFDocument) {
-  pdf.setProducer("glis demo generator");
-  pdf.setCreator("glis demo generator");
+  pdf.setProducer("LASTRAL demo generator");
+  pdf.setCreator("LASTRAL demo generator");
   pdf.setCreationDate(FIXED_DATE);
   pdf.setModificationDate(FIXED_DATE);
 }

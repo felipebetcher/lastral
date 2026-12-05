@@ -1,4 +1,4 @@
-# glis: design
+# LASTRAL: design
 
 A legal platform where people bring documents into a library and ask an agent to search and review
 them, with every finding tied to a verified quote of the original. Built for the BLIS II hackathon
@@ -241,7 +241,7 @@ task.cancel(id: string): Promise<void>
 
 ## 9. HTTP API
 
-JSON unless noted. Auth is a `glis_session` cookie. Errors: `{ error: string }` with 4xx/5xx; 404
+JSON unless noted. Auth is a `lastral_session` cookie. Errors: `{ error: string }` with 4xx/5xx; 404
 for anything the person cannot read. Ids are numbers. Timestamps are ISO strings.
 
 ```
@@ -332,7 +332,7 @@ type LiveEvent =
 ## 10. The web app
 
 React 19, served by Bun's HTML import (`web/index.html`), one stylesheet (`web/style.css`). Notion's
-structure for browsing the library, claude.ai's for the conversation and its work, glis's own colours
+structure for browsing the library, claude.ai's for the conversation and its work, LASTRAL's own colours
 (warm near-white ground, ink text and primary action, greys, the highlighter for verified quotes).
 Minimal: the sidebar, the screen and the pane share one ground, parted by
 1px hairlines, each vertical one dragged to resize (the sidebar's width and each pane's share
@@ -341,8 +341,9 @@ its tools) over a hairline, level with the sidebar's first row, while the knowle
 open with their title, large; no cards or shadows on the page, a shadow only on what floats (menus, the source card
 on hover, dialogs, toasts); white only where something is typed. Every colour, size, radius and space is a
 token of `web/style.css` named by its role (Radix's scale: ground, fill at rest, chosen; hairline;
-three inks): five text sizes (tiny, meta for the app's chrome, body for reading, title, big), three
-weights, radii derived by nesting, a 4px spacing grid. A hover is one veil over the thing's own
+three inks): two faces (the system sans for the app; Lora, self-hosted, for what documents and the agent
+wrote: Markdown, results, email bodies), five text sizes (tiny, meta for the app's chrome, body for
+reading, title, big), three weights, radii derived by nesting, a 4px spacing grid. A hover is one veil over the thing's own
 fill, and veils stack: a tool under the pointer darkens over its row, which darkens too. Keyboard
 focus is a ring outside the focused thing; a text field shows it on its frame (the box, the composer).
 A name or title in the chrome stays on one line and fades out at the end when it does not fit, never
@@ -360,8 +361,12 @@ work paths, task ids or input steps. Routes are English hashes:
   ("Carregando…"). A reload renders from IndexedDB before the network answers. `/api/live` keeps the
   person, library and matter list current; an open matter is refreshed from `GET /api/matters/:id`
   under the stored state, then its event stream resumes with `?after=<lastEvent>` (only events newer
-  than that state open a result beside the conversation). Writes stay plain API calls: their answer
-  goes into the store at once and the rest arrives through the streams, with no reloads or polling.
+  than that state open a result beside the conversation). Writes stay plain API calls, made
+  optimistic as in Linear and Notion: the change shows at once as if it worked (a sent message, a
+  new matter with its question, a folder, sent files, a rename, a move, an archive, a grant), the
+  answer then replaces the guess, a failure takes it back and says why, and the rest arrives through
+  the streams, with no reloads or polling. Forms the server checks (login, a new person, a
+  password) wait for its answer. Status words carry no ellipsis.
   Signing out (or a lost session) drops the stored view. A tab hidden for a minute lets go of
   `/api/live` and takes it again when shown (HTTP/1.1 allows six connections per server).
 - **Login.**

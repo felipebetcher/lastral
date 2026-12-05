@@ -52,7 +52,7 @@ export function ResultPane({ matterId, file, onClose, onSend }: { matterId: numb
             </button>
           </div>
         )}
-        {content === null && <p className="loading pane-pad">Carregando…</p>}
+        {content === null && <p className="loading pane-pad">Carregando</p>}
         {content !== null && (
           <div className="result-doc">
             <Markdown text={content} />

@@ -1,4 +1,4 @@
-# glis
+# LASTRAL
 
 Read `docs/design.md` before changing anything: it is the contract for the whole codebase (layers,
 notation, index rules, agent tools, schema, HTTP API, screens, demo). `server/schema.sql`,

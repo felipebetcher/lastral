@@ -196,7 +196,7 @@ export function Resizer({ onMove }: { onMove(x: number, done: boolean): void }) 
  * dragged at its edge and remembered per kind of screen.
  */
 export function Split({ main, pane, remember }: { main: ReactNode; pane: ReactNode | null; remember: string }) {
-  const key = `glis.pane.${remember}`;
+  const key = `lastral.pane.${remember}`;
   const [share, setShare] = useState(() => Number(localStorage.getItem(key)) || 0.5);
   const box = useRef<HTMLDivElement>(null);
   return (

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, message, type Person } from "./api.ts";
+import { Logo } from "./Logo.tsx";
 
 export function Login({ onSignedIn }: { onSignedIn(me: { person: Person; org: { slug: string; name: string } }): void }) {
   const [email, setEmail] = useState("");
@@ -22,7 +23,7 @@ export function Login({ onSignedIn }: { onSignedIn(me: { person: Person; org: { 
   return (
     <div className="login">
       <form className="login-card" onSubmit={submit}>
-        <div className="wordmark">glis</div>
+        <Logo className="login-logo" />
         <label className="field">
           <span>E-mail</span>
           <span className="input">
@@ -37,7 +38,7 @@ export function Login({ onSignedIn }: { onSignedIn(me: { person: Person; org: { 
         </label>
         {error && <p className="error">{error}</p>}
         <button className="btn btn-primary" disabled={busy}>
-          {busy ? "Entrando…" : "Entrar"}
+          {busy ? "Entrando" : "Entrar"}
         </button>
       </form>
     </div>

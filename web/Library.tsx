@@ -23,7 +23,32 @@ const canEdit = (n: LibraryNode | null) => !n || n.level !== "read";
 
 const one = (node: LibraryNode) => upsertNodes([node]);
 
-const EXPANDED = "glis.expanded";
+let guesses = 0;
+/** A folder or a sent file as it will be, shown at once: a negative id until the server answers. */
+function guessNode(parent: LibraryNode | null, name: string, kind: LibraryNode["kind"]): LibraryNode {
+  return {
+    id: --guesses,
+    parent: parent?.id ?? null,
+    name,
+    kind,
+    path: parent ? `${parent.path}/${name}` : name,
+    level: parent?.level ?? "manage",
+    version: null,
+    ingest: kind === "document" ? { state: "queued", step: "upload", detail: null, error: null } : null,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+/** A node renamed or moved, with everything below it, as the server will have it. */
+function relocated(nodes: LibraryNode[], node: LibraryNode, change: { name?: string; parent?: LibraryNode | null }): LibraryNode[] {
+  const name = change.name ?? node.name;
+  const parent = change.parent !== undefined ? change.parent : (nodes.find((n) => n.id === node.parent) ?? null);
+  const path = parent ? `${parent.path}/${name}` : name;
+  const moved = { ...node, name, parent: parent?.id ?? null, path };
+  return [moved, ...nodes.filter((n) => n.path.startsWith(`${node.path}/`)).map((n) => ({ ...n, path: path + n.path.slice(node.path.length) }))];
+}
+
+const EXPANDED = "lastral.expanded";
 
 function useExpanded(): [Set<number>, (id: number, open?: boolean) => void] {
   const [set, setSet] = useState<Set<number>>(() => new Set(JSON.parse(localStorage.getItem(EXPANDED) ?? "[]") as number[]));
@@ -67,16 +92,19 @@ export function Library({ open }: { open: number | null }) {
     for (let n = byId.get(open); n && n.parent !== null; n = byId.get(n.parent)) toggle(n.parent, true);
   }, [open, byId]);
 
-  // A write's answer shows at once; the rest of what it changed (paths below a move, input steps)
-  // arrives through the store's live stream.
-  const act = async <T,>(what: Promise<T>, apply: (answer: T) => void, done?: string) => {
+  // Writes are optimistic, as in Linear and Notion: `guess` shows the change at once and returns how
+  // to take it back; the server's answer then replaces the guess (the rest, such as input steps,
+  // arrives through the live stream), and a failure takes the guess back and says why.
+  const act = async <T,>(guess: () => () => void, what: () => Promise<T>, apply: (answer: T) => void) => {
+    const undo = guess();
     try {
-      apply(await what);
-      if (done) app.notify(done);
+      apply(await what());
     } catch (err) {
+      undo();
       app.notify(message(err), "danger");
     }
   };
+  const all = () => nodes ?? [];
 
   const send = async (files: File[], parent: number | null) => {
     if (files.length === 0) return;
@@ -84,7 +112,14 @@ export function Library({ open }: { open: number | null }) {
     form.set("parent", parent === null ? "" : String(parent));
     for (const f of files) form.append("file", f);
     if (parent !== null) toggle(parent, true);
-    await act(api<{ nodes: LibraryNode[] }>("/library/upload", { body: form }), (r) => upsertNodes(r.nodes), files.length === 1 ? `${files[0]!.name} enviado` : `${files.length} arquivos enviados`);
+    const into = parent === null ? null : (byId.get(parent) ?? null);
+    const sent = files.map((f) => guessNode(into, f.name, "document"));
+    const forget = () => sent.forEach((n) => removeNode(n.id));
+    await act(
+      () => (upsertNodes(sent), forget),
+      () => api<{ nodes: LibraryNode[] }>("/library/upload", { body: form }),
+      (r) => (forget(), upsertNodes(r.nodes)),
+    );
   };
   const pick = (parent: number | null) => {
     pickInto.current = parent;
@@ -161,7 +196,7 @@ export function Library({ open }: { open: number | null }) {
             }
             items={addItems(null)}
           />
-          {nodes === null && <p className="tree-empty loading">Carregando…</p>}
+          {nodes === null && <p className="tree-empty loading">Carregando</p>}
           {rows.map(({ node, depth, folder, attachment }) => (
             <Row
               key={node.id}
@@ -174,10 +209,16 @@ export function Library({ open }: { open: number | null }) {
               dropping={drop === node.id && node.kind === "folder"}
               hasChildren={(byParent.get(node.id)?.length ?? 0) > 0}
               onToggle={() => toggle(node.id)}
-              onOpen={() => (node.kind === "folder" ? toggle(node.id) : go({ screen: "library", open: node.id }))}
-              onRetry={() => act(api<LibraryNode>(`/library/nodes/${node.id}/retry`, { method: "POST" }), one)}
+              onOpen={() => (node.kind === "folder" ? toggle(node.id) : node.id > 0 && go({ screen: "library", open: node.id }))}
+              onRetry={() =>
+                act(
+                  () => (one({ ...node, ingest: { state: "queued", step: "retry", detail: null, error: null } }), () => one(node)),
+                  () => api<LibraryNode>(`/library/nodes/${node.id}/retry`, { method: "POST" }),
+                  one,
+                )
+              }
               add={node.kind === "folder" && canEdit(node) ? addItems(node.id) : null}
-              more={moreItems(node)}
+              more={node.id < 0 ? null : moreItems(node)}
             />
           ))}
           {drop !== undefined && <div className="drop-hint">Soltar em {drop === null ? "Base de conhecimento" : (byId.get(drop)?.name ?? "")}</div>}
@@ -206,8 +247,14 @@ export function Library({ open }: { open: number | null }) {
           action="Criar"
           onClose={() => setModal(null)}
           onSubmit={async (name) => {
-            await act(api<LibraryNode>("/library/folders", { body: { parent: modal.parent, name } }), one);
-            if (modal.parent !== null) toggle(modal.parent, true);
+            const parent = modal.parent;
+            const folder = guessNode(parent === null ? null : (byId.get(parent) ?? null), name, "folder");
+            if (parent !== null) toggle(parent, true);
+            void act(
+              () => (one(folder), () => removeNode(folder.id)),
+              () => api<LibraryNode>("/library/folders", { body: { parent, name } }),
+              (real) => (removeNode(folder.id), one(real)),
+            );
           }}
         />
       )}
@@ -219,12 +266,35 @@ export function Library({ open }: { open: number | null }) {
           onClose={() => setModal(null)}
           onSubmit={async (name) => {
             // A note's ".md" is not shown, so it is kept.
-            const hidden = modal.node.name.slice(displayName(modal.node.name).length);
-            one(await api<LibraryNode>(`/library/nodes/${modal.node.id}`, { method: "PATCH", body: { name: name.endsWith(hidden) ? name : name + hidden } }));
+            const node = modal.node;
+            const hidden = node.name.slice(displayName(node.name).length);
+            const full = name.endsWith(hidden) ? name : name + hidden;
+            const before = [node, ...all().filter((n) => n.path.startsWith(`${node.path}/`))];
+            void act(
+              () => (upsertNodes(relocated(all(), node, { name: full })), () => upsertNodes(before)),
+              () => api<LibraryNode>(`/library/nodes/${node.id}`, { method: "PATCH", body: { name: full } }),
+              one,
+            );
           }}
         />
       )}
-      {modal?.kind === "move" && <MoveDialog node={modal.node} byParent={byParent} onClose={() => setModal(null)} onMove={(parent) => act(api<LibraryNode>(`/library/nodes/${modal.node.id}`, { method: "PATCH", body: { parent } }), one, `${displayName(modal.node.name)} movido`)} />}
+      {modal?.kind === "move" && (
+        <MoveDialog
+          node={modal.node}
+          byParent={byParent}
+          onClose={() => setModal(null)}
+          onMove={(parent) => {
+            const node = modal.node;
+            const before = [node, ...all().filter((n) => n.path.startsWith(`${node.path}/`))];
+            if (parent !== null) toggle(parent, true);
+            void act(
+              () => (upsertNodes(relocated(all(), node, { parent: parent === null ? null : (byId.get(parent) ?? null) })), () => upsertNodes(before)),
+              () => api<LibraryNode>(`/library/nodes/${node.id}`, { method: "PATCH", body: { parent } }),
+              one,
+            );
+          }}
+        />
+      )}
       {modal?.kind === "archive" && (
         <Dialog title={`Arquivar ${displayName(modal.node.name)}?`} onClose={() => setModal(null)}>
           <p className="meta">Deixa de aparecer na base e nas pesquisas.</p>
@@ -237,8 +307,13 @@ export function Library({ open }: { open: number | null }) {
               onClick={() => {
                 setModal(null);
                 if (open === modal.node.id) go({ screen: "library", open: null });
-                const id = modal.node.id;
-                act(api(`/library/nodes/${id}/archive`, { method: "POST" }), () => removeNode(id), `${displayName(modal.node.name)} arquivado`);
+                const node = modal.node;
+                const gone = [node, ...all().filter((n) => n.path.startsWith(`${node.path}/`))];
+                void act(
+                  () => (removeNode(node.id), () => upsertNodes(gone)),
+                  () => api(`/library/nodes/${node.id}/archive`, { method: "POST" }),
+                  () => {},
+                );
               }}
             >
               Arquivar
@@ -278,7 +353,8 @@ function Row({
   onOpen(): void;
   onRetry(): void;
   add: MenuItem[] | null;
-  more: MenuItem[];
+  /** None while the node is still being created. */
+  more: MenuItem[] | null;
 }) {
   const v = node.version;
   const status = node.ingest && node.ingest.state !== "done" ? ingestLabel(node.ingest) : null;
@@ -335,7 +411,7 @@ function Row({
       )}
       <span className="row-tools" onClick={(e) => e.stopPropagation()}>
         {add && <MenuButton label="Adicionar aqui" icon="plus" items={add} />}
-        <MenuButton label="Mais ações" items={more} />
+        {more && <MenuButton label="Mais ações" items={more} />}
       </span>
     </div>
   );

@@ -1,4 +1,4 @@
-/* glis: Notion's structure for browsing what the library holds (a sidebar, one tree with chevrons,
+/* LASTRAL: Notion's structure for browsing what the library holds (a sidebar, one tree with chevrons,
    controls that show on hover, documents opening beside the tree), claude.ai's for the conversation
    and its work (a reading column, the steps in words, the result in a pane beside it), and the
    restraint of a quiet shell: one ground, hairlines, no decoration.
@@ -6,7 +6,14 @@
    Every colour, size, radius and space is a token below and nowhere else; a rule picks a token by
    its role, never a value. The roles follow Radix's colour scale (ground, component fill at rest,
    hovered, chosen; a hairline; low and high contrast text) and Material's state layers (a hover is a
-   veil laid over the thing's own fill, one at a time). */
+   veil laid over the thing's own fill; nested ones stack). */
+
+/* Lora (SIL OFL, web/fonts/OFL.txt), self-hosted: the face of what is read, what documents and the
+   agent wrote. Variable, 400 to 700, Latin and Latin Extended as Google Fonts splits them. */
+@font-face { font-family: "Lora"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("./fonts/lora-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Lora"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("./fonts/lora-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Lora"; font-style: italic; font-weight: 400 700; font-display: swap; src: url("./fonts/lora-italic-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Lora"; font-style: italic; font-weight: 400 700; font-display: swap; src: url("./fonts/lora-italic-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 
 :root {
   /* Grounds. The page is one ground for the sidebar, the screen and the pane, parted by hairlines.
@@ -21,6 +28,8 @@
   --ink-2: #8b8b88;
   --ink-3: #b4b4b0;
   --on-ink: #ffffff;
+  /* The brand's orange, from the ASTRAL wordmark: the logo only. */
+  --brand: #ba4e25;
 
   /* Every edge drawn is this one hairline. */
   --line: rgb(0 0 0 / 0.09);
@@ -45,6 +54,8 @@
   --mark-strong: rgb(240 185 0 / 0.55);
   --mark-edge: #d9a300;
 
+  /* Reading: what documents and the agent wrote. */
+  --font-read: "Lora", Georgia, serif;
   --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   /* Five sizes. Reading (a message, a result, a document) is the body; the app's own chrome (the
@@ -124,7 +135,7 @@ h1, h2, h3 { margin: 0; font-weight: var(--w-head); }
 /* One line that runs past its room fades out at the end instead of an ellipsis (as Linear and
    Notion do). The fade rides a scroll timeline of the box itself, which only exists when the text
    overflows: what fits keeps its last letters. */
-:is(.side-org-name, .side-row-text, .topbar-title, .doc-meta, .suggestion span, .pane-title-text, .row-name, .source-doc span, .work-line-text, .doc-chip span, .result-card-title, .task-title, .task-step) { animation: fade-end linear both; animation-timeline: scroll(self inline); }
+:is(.side-row-text, .topbar-title, .doc-meta, .suggestion span, .pane-title-text, .row-name, .source-doc span, .work-line-text, .doc-chip span, .result-card-title, .task-title, .task-step) { animation: fade-end linear both; animation-timeline: scroll(self inline); }
 @keyframes fade-end { from, to { mask-image: linear-gradient(to right, #000 calc(100% - var(--s-6)), transparent); } }
 
 /* What takes a click darkens under the pointer by the veil over its own fill, never by a colour of
@@ -197,15 +208,18 @@ h1, h2, h3 { margin: 0; font-weight: var(--w-head); }
 /* Login */
 .login { height: 100%; display: grid; place-items: center; padding: var(--s-5); }
 .login-card { width: min(22rem, 100%); display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-6) var(--s-5) var(--s-5); background: var(--card); border-radius: var(--r-card); box-shadow: inset 0 0 0 1px var(--line); }
-.wordmark { font-weight: var(--w-head); font-size: var(--text-big); letter-spacing: -0.03em; }
 .login-card .btn-primary { margin-top: var(--s-1); height: 36px; }
 
 /* The shell: the sidebar and the main area, one ground, a hairline between. */
 .app { height: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); }
 .side { position: relative; width: var(--side-w); min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: var(--s-2); box-shadow: inset -1px 0 0 var(--line); font-size: var(--text-meta); user-select: none; }
-.side-org { display: flex; align-items: center; gap: var(--s-2); height: calc(var(--head) - var(--s-2)); padding: 0 var(--s-2); margin-bottom: var(--s-2); font-weight: var(--w-head); }
-.side-org-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); font-size: var(--text-tiny); font-weight: var(--w-head); }
-.side-org-name { overflow: hidden; white-space: nowrap; }
+/* The wordmark sits in the sidebar's first row, level with the heads; its L lines up with the rows'
+   icons and its caps are centred in the row. */
+.side-logo { display: flex; align-items: center; height: calc(var(--head) - var(--s-2)); padding: 0 var(--s-2); margin-bottom: var(--s-2); border-radius: var(--r); }
+.logo { display: block; width: auto; height: 20px; }
+.logo-l { fill: var(--ink); }
+.logo-astral { fill: var(--brand); }
+.login-logo { height: 28px; margin-bottom: var(--s-3); }
 .side-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); height: var(--control); padding: 0 var(--s-2); border-radius: var(--r); cursor: pointer; text-decoration: none; min-width: 0; color: var(--ink); }
 .side-row .icon { color: var(--ink-2); }
 .side-row[aria-current="true"] { font-weight: var(--w-label); }
@@ -307,11 +321,11 @@ mark.hit { background: var(--mark-strong); }
 .email-head { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-1) var(--s-4); margin: 0; padding-bottom: var(--s-3); border-bottom: 1px solid var(--line); font-size: var(--text-meta); }
 .email-head dt { color: var(--ink-2); }
 .email-head dd { margin: 0; }
-.email-body { white-space: pre-wrap; line-height: var(--leading-read); }
+.email-body { white-space: pre-wrap; font-family: var(--font-read); line-height: var(--leading-read); }
 .attachments { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 
 /* Markdown as the agent writes it: reading size, headings by weight and one title size. */
-.markdown { font-size: var(--text); line-height: var(--leading-read); overflow-wrap: break-word; }
+.markdown { font-family: var(--font-read); font-size: var(--text); line-height: var(--leading-read); overflow-wrap: break-word; }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
 .markdown p { margin: 0 0 0.75em; }
@@ -327,7 +341,7 @@ mark.hit { background: var(--mark-strong); }
 .markdown hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
 .markdown a { color: inherit; text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
 .table-scroll { overflow-x: auto; margin: 0 0 0.9em; }
-.md-table { border-collapse: collapse; font-size: var(--text-meta); line-height: var(--leading); min-width: 100%; }
+.md-table { font-family: var(--font); border-collapse: collapse; font-size: var(--text-meta); line-height: var(--leading); min-width: 100%; }
 .md-table :is(th, td) { padding: var(--s-2) var(--s-3); border: 1px solid var(--line); vertical-align: top; text-align: left; }
 .md-table th { background: var(--bubble); font-weight: var(--w-label); color: var(--ink-2); white-space: nowrap; }
 .md-table td.cell-conflict { background: var(--conflict-wash); }

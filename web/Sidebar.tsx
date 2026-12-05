@@ -1,9 +1,10 @@
-// The sidebar: the organisation, its knowledge base and a new matter; the person's matters; the
+// The sidebar: the LASTRAL wordmark, the knowledge base and a new matter; the person's matters; the
 // people (for admins), and who is signed in. Its width is dragged at its edge and remembered.
 import { api, type MatterItem } from "./api.ts";
 import { useApp } from "./context.tsx";
 import { initials, isRunning } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { Logo } from "./Logo.tsx";
 import { href, type Route } from "./router.ts";
 import { signOut } from "./store.ts";
 import { useState } from "react";
@@ -12,7 +13,7 @@ import { MenuButton, Resizer } from "./ui.tsx";
 export function Sidebar({ route, matters }: { route: Route; matters: MatterItem[] | null }) {
   const app = useApp();
   // Notion's bounds, in px; null keeps the stylesheet's width.
-  const [width, setWidth] = useState(() => Number(localStorage.getItem("glis.side")) || null);
+  const [width, setWidth] = useState(() => Number(localStorage.getItem("lastral.side")) || null);
   const leave = async () => {
     await api("/logout", { method: "POST" }).catch(() => {});
     signOut();
@@ -26,15 +27,12 @@ export function Sidebar({ route, matters }: { route: Route; matters: MatterItem[
         onMove={(x, done) => {
           const next = Math.min(480, Math.max(200, Math.round(x)));
           setWidth(next);
-          if (done) localStorage.setItem("glis.side", String(next));
+          if (done) localStorage.setItem("lastral.side", String(next));
         }}
       />
-      <div className="side-org">
-        <span className="side-org-mark">{app.org.name.trim()[0]?.toUpperCase() ?? "g"}</span>
-        <span className="side-org-name" title={app.org.name}>
-          {app.org.name}
-        </span>
-      </div>
+      <a className="side-logo" href={href({ screen: "new-matter" })} aria-label="LASTRAL, novo assunto">
+        <Logo />
+      </a>
       <a className="side-row" href={href({ screen: "library", open: null })} aria-current={route.screen === "library"}>
         <Icon name="book" size={18} />
         <span className="side-row-text">Base de conhecimento</span>
